@@ -10,12 +10,13 @@ services:
     ports:
       - "5444:5432"
     volumes:
-      - pgdata:/var/lib/postgres/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: [ "CMD-SHELL", "pg_isready -U minipaas" ]
+      test: ["CMD-SHELL", "pg_isready -U minipaas -d minipaas"]
       interval: 5s
       timeout: 5s
       retries: 5
+
   redis:
     image: redis:7-alpine
     container_name: minipaas-redis
@@ -26,10 +27,11 @@ services:
     volumes:
       - redisdata:/data
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 5s
       retries: 5
+
 volumes:
   pgdata:
   redisdata:

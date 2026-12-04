@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796415348986,
+      "tag": "0000_minor_tusk",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796417878288,
+      "tag": "0001_fine_hellfire_club",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796423386767,
+      "tag": "0002_narrow_firestar",
+      "breakpoints": true
+    }
+  ]
+}

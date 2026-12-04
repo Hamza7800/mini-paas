@@ -1,11 +1,9 @@
-import uuid
-
 import docker
 import redis
 import json
-import docker_engine
 
 from fastapi import FastAPI, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
 from docker import errors
 from docker.models.containers import Container
 from docker_engine import (
@@ -14,10 +12,19 @@ from docker_engine import (
     InvalidRepoURLError,
     UnsupportedStackError,
 )
-from deployer import build_and_run
-from schema import DeployRequest, DeployResponse
+from schema import DeployRequest
 
 app = FastAPI()
+origins = [
+    "http://localhost:3000",
+]
+app.add_middleware(
+    CORSMiddleware,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 docker_client = docker.from_env()
 r = redis.Redis(
     host="localhost",
@@ -60,6 +67,15 @@ def deploy_app(deploy: DeployRequest):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(server_err),
         )
+
+
+@app.get("/deployments/{deployment_id}")
+def get_deployments_update(deployment_id: str):
+    data = r.hgetall(f"minipaas:deploy:{deployment_id}")
+    if not data:
+        HTTPException(status_code=404, detail="Deployment not found")
+    data["container"] = json.loads(data["container"])
+    return data
 
 
 @app.get("/containers")

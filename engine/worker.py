@@ -40,7 +40,9 @@ while True:
             print(line)
             # r.lpush(f"minipaas:logs:{deployment_id}", line)
 
-        container = build_and_run(build_dir, repo_name, job["port"], push_log)
+        container = build_and_run(
+            build_dir, f"{repo_name}-{deployment_id[:8]}", job["port"], push_log
+        )
 
         r.hset(
             f"minipaas:deploy:{deployment_id}",

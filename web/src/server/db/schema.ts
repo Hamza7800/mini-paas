@@ -133,6 +133,7 @@ export const deployments = createTable("deployments", {
   }),
   status: deploymentStatus("deployment_status").default("queued"),
   containerName: text("container_name"),
+  containerId: text("containerId"),
   host_port: integer("host_port"),
   createdAt,
   updatedAt,

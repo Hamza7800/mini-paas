@@ -29,16 +29,14 @@ r = redis.Redis(
 @app.post("/deploy", status_code=status.HTTP_202_ACCEPTED)
 def deploy_app(deploy: DeployRequest):
     try:
-        deployment_job = {
-            "id": str(uuid.uuid4()),
-            "deployment_id": str(uuid.uuid4()),
-            "repo_url": deploy.repo_url,
-            "port": deploy.port,
-            "status": "queued",
-            "container": {}
+        deployment_job: dict = {
+            "id": str(deploy.id),
+            "repo_url": str(deploy.repo_url),
+            "port": str(deploy.port or 3000),
+            "status": str(deploy.status),
         }
         deployment_job_data = json.dumps(deployment_job)
-        r.hset(f"minipaas:deploy:{deployment_job['deployment_id']}", mapping=deployment_job)
+        r.hset(f"minipaas:deploy:{deployment_job['id']}", mapping=deployment_job)
         r.lpush("minipaas:build_queue", deployment_job_data)
 
         # r.lpush("minipaas:build_queue",deployment_job_data)
@@ -54,9 +52,9 @@ def deploy_app(deploy: DeployRequest):
             detail=str(client_err),
         )
     except (
-            DockerfileGenerationError,
-            errors.BuildError,
-            errors.APIError
+        DockerfileGenerationError,
+        errors.BuildError,
+        errors.APIError,
     ) as server_err:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -102,15 +100,9 @@ def get_container_by_id(container_id: str):
         container = get_container(container_id)
         return format_container(container)
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(ae)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ae))
 
 
 @app.post("/containers/{container_id}/stop")
@@ -121,15 +113,11 @@ def stop_container(container_id):
         container.reload()
         return format_container(container)
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
 
     except errors.APIError as ae:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(ae)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(ae)
         )
 
 
@@ -141,10 +129,7 @@ def start_container(container_id):
         container.reload()
         return format_container(container)
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -160,14 +145,10 @@ def restart_container(container_id: str):
         container.reload()
         return format_container(container)
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(ae)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(ae)
         )
 
 
@@ -196,14 +177,10 @@ def delete_container(container_id: str, remove_image: bool = True):
 
         return response
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(ae)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(ae)
         )
 
 
@@ -212,20 +189,12 @@ def get_container_logs(container_id: str, tail: int = 100):
     try:
         container = get_container(container_id)
         logs = container.logs(tail=tail).decode("utf-8", errors="replace")
-        return {
-            "id": container.short_id,
-            "logs": logs,
-            "status": container.status
-        }
+        return {"id": container.short_id, "logs": logs, "status": container.status}
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(ae)
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(ae)
         )
 
 

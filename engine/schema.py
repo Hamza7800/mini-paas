@@ -2,8 +2,10 @@ from pydantic import BaseModel, Field
 
 
 class DeployRequest(BaseModel):
+    id: str
     repo_url: str
-    port: int | None
+    port: int
+    status: str
 
 
 class DeployResponse(BaseModel):

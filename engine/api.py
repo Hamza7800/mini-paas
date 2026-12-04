@@ -1,48 +1,52 @@
-from fastapi import FastAPI, HTTPException, status
+import uuid
+
 import docker
+import redis
+import json
+import docker_engine
+
+from fastapi import FastAPI, HTTPException, status
 from docker import errors
 from docker.models.containers import Container
-
-import docker_engine
 from docker_engine import (
     DockerfileGenerationError,
     GitCloneError,
     InvalidRepoURLError,
     UnsupportedStackError,
 )
-
 from deployer import build_and_run
 from schema import DeployRequest, DeployResponse
 
-# import logging
-
 app = FastAPI()
 docker_client = docker.from_env()
+r = redis.Redis(
+    host="localhost",
+    port=6379,
+    decode_responses=True,
+)
 
 
-# logger = logging.getLogger("uvicorn.error")
-
-#
-# @app.exception_handler(Exception)
-# async def global_crash_handler(request, exc: Exception):
-#     logger.exception(f"Unhandled error on {request.url.path}: {exc}")
-#     return JSONResponse(
-#         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-#         content={"detail": "An unexpected internal error occurred."},
-#     )
-
-
-@app.post("/deploy", response_model=DeployResponse)
+@app.post("/deploy", status_code=status.HTTP_202_ACCEPTED)
 def deploy_app(deploy: DeployRequest):
     try:
-        build_dir, stack, repo_name = docker_engine.clone_repo(deploy.repo_url)
-        # print("Build Dir ", build_dir)
-        # print("Stack ", stack)
-        docker_engine.prepare_dockerfile(build_dir, stack)
-        # if is_created:
-        #     print("Dockerfile created and added to", build_dir)
-        container = build_and_run(build_dir, repo_name, deploy.port)
-        return container
+        deployment_job = {
+            "id": str(uuid.uuid4()),
+            "deployment_id": str(uuid.uuid4()),
+            "repo_url": deploy.repo_url,
+            "port": deploy.port,
+            "status": "queued",
+            "container": {}
+        }
+        deployment_job_data = json.dumps(deployment_job)
+        r.hset(f"minipaas:deploy:{deployment_job['deployment_id']}", mapping=deployment_job)
+        r.lpush("minipaas:build_queue", deployment_job_data)
+
+        # r.lpush("minipaas:build_queue",deployment_job_data)
+        # build_dir, stack, repo_name = docker_engine.clone_repo(deploy.repo_url)
+        # docker_engine.prepare_dockerfile(build_dir, stack)
+        # container = build_and_run(build_dir, repo_name, deploy.port)
+        # return container
+        return deployment_job_data
 
     except (InvalidRepoURLError, GitCloneError, UnsupportedStackError) as client_err:
         raise HTTPException(

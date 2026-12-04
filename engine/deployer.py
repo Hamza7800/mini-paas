@@ -6,14 +6,18 @@ from docker.errors import NotFound, DockerException
 import docker_engine
 
 
-def build_and_run(build_dir: Path, repo_name: str, port: int | None):
+def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None):
     try:
         client = docker.from_env()
         image_tag = f"minipaas-img-{repo_name.lower()}:latest"
         logs = client.api.build(path=str(build_dir), tag=image_tag, rm=True, decode=True)
         for chunk in logs:
             if "stream" in chunk:
-                print(chunk['stream'], end="")
+                if on_log:
+                    on_log(chunk["stream"])
+                    # print(chunk['stream'], end="")
+                else:
+                    print(chunk['stream'], end="")
             elif "error" in chunk:
                 raise RuntimeError(chunk["error"])
         container_name = f"minipaas-app-{repo_name}"

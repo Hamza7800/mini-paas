@@ -32,10 +32,9 @@ export default function CreateProject() {
   const onSubmit = (values: ProjectSchemaType) => {
     mutate(values, {
       onSuccess: (res) => {
-        console.log(res);
         form.reset();
         if (res.data?.id) {
-          router.push(`/dashboard/projects/${res.data?.id ?? ""}`);
+          router.push(`/dashboard/projects/deployments/${res.data?.id ?? ""}`);
         }
         router.refresh();
       },

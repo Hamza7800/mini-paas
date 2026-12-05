@@ -22,6 +22,13 @@
       "when": 1796423386767,
       "tag": "0002_narrow_firestar",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796438681885,
+      "tag": "0003_colossal_rogue",
+      "breakpoints": true
     }
   ]
 }

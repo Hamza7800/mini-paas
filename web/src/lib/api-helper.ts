@@ -1,7 +1,7 @@
 import axios from "axios";
 
 const api = axios.create({
-  baseURL: process.env.API_BASE_URL,
+  baseURL: process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8010",
   timeout: 10000,
   headers: {
     "Content-Type": "application/json",
@@ -9,27 +9,20 @@ const api = axios.create({
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => response.data,
   (error) => {
     if (error.response) {
       const { data, status } = error.response;
-
-      return Promise.reject({
-        status,
-        message: data?.message || "An unexpected server error occurred.",
-        errors: data?.errors || null,
-      });
+      return Promise.reject(
+        new Error(data?.detail || data?.message || `Server error (${status})`)
+      );
     }
     if (error.request) {
-      return Promise.reject({
-        status: 0,
-        message: "Network error. Please check your internet connection.",
-      });
+      return Promise.reject(
+        new Error(`Cannot reach API at ${api.defaults.baseURL}`)
+      );
     }
-    return Promise.reject({
-      status: -1,
-      message: error.message || "Request failed.",
-    });
+    return Promise.reject(new Error(error.message || "Request failed."));
   }
 );
 

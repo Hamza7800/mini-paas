@@ -123,6 +123,7 @@ export const deploymentStatus = pgEnum("deployment_status", [
   "failed", // Build or health check failed
   "crashed", // Was active, then exited unexpectedly
   "canceled", // Stopped by user or superseded by a newer push
+  "exited", // Stopped by user or superseded by a newer push
 ]);
 export type DeploymentStatus = (typeof deploymentStatus.enumValues)[number];
 
@@ -133,7 +134,6 @@ export const deployments = createTable("deployments", {
   }),
   status: deploymentStatus("deployment_status").default("queued"),
   containerName: text("container_name"),
-  containerId: text("containerId"),
   host_port: integer("host_port"),
   createdAt,
   updatedAt,

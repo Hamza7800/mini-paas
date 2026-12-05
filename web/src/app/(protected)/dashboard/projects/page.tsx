@@ -10,7 +10,9 @@ import {
   GitBranch,
   Globe,
   Plus,
+  Rotate3D,
   Server,
+  RotateCcwIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "nextjs-toploader/app";
@@ -32,6 +34,7 @@ const statusConfig: Record<
   failed: { label: "Failed", color: "danger" },
   crashed: { label: "Crashed", color: "danger" },
   canceled: { label: "Canceled", color: "default" },
+  exited: { label: "Exited", color: "default" },
 };
 
 function formatRepoPath(url: string) {
@@ -49,7 +52,7 @@ function formatDate(date: Date | string) {
 }
 
 const Projects = () => {
-  const { data, isPending } = useProjects();
+  const { data, isPending, refetch, isRefetching } = useProjects();
   const router = useRouter();
   const projects = data?.data;
 
@@ -63,7 +66,7 @@ const Projects = () => {
         <h2>No projects yet</h2>
         <Button
           onClick={() => {
-            router.push("/dashboard/create");
+            router.push("/dashboard/projects/new");
           }}
         >
           Create Now
@@ -82,15 +85,28 @@ const Projects = () => {
             Manage your deployed repositories and monitor container status
           </p>
         </div>
-
-        <Button
-          onClick={() => {
-            router.push("/dashboard/projects/new");
-          }}
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          New Project
-        </Button>
+        <div className="flex gap-2 items-center">
+          <Button
+            onClick={() => {
+              refetch();
+            }}
+          >
+            <RotateCcwIcon
+              className={`mr-2 h-4 w-4 ${
+                isRefetching && "animate-spin-fast -spin-out"
+              } rotate-45`}
+            />
+            Refetch
+          </Button>
+          <Button
+            onClick={() => {
+              router.push("/dashboard/projects/new");
+            }}
+          >
+            <Plus className="mr-2 h-4 w-4" />
+            New Project
+          </Button>
+        </div>
       </div>
 
       {/* Empty State */}

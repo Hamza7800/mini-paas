@@ -73,8 +73,9 @@ def deploy_app(deploy: DeployRequest):
 def get_deployments_update(deployment_id: str):
     data = r.hgetall(f"minipaas:deploy:{deployment_id}")
     if not data:
-        HTTPException(status_code=404, detail="Deployment not found")
-    data["container"] = json.loads(data["container"])
+        raise HTTPException(status_code=404, detail="Deployment not found")
+    if data.get("container"):
+        data["container"] = json.loads(data["container"])
     return data
 
 

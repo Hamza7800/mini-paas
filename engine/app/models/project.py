@@ -4,13 +4,18 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy import String, Integer, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
-from app.models.deployments import Deployment
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.deployments import Deployment
 
 
 class Project(Base):
     __tablename__ = "projects"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
     user_id: Mapped[str] = mapped_column("user_id", String, nullable=False)
     name: Mapped[str] = mapped_column(
         "project_name",
@@ -23,10 +28,7 @@ class Project(Base):
         nullable=False,
     )
     internal_port: Mapped[int] = mapped_column(
-        "internal_port",
-        Integer,
-        nullable=False,
-        default=3000
+        "internal_port", Integer, nullable=False, default=3000
     )
     subdomain: Mapped[str | None] = mapped_column(
         "subdomain",
@@ -35,6 +37,8 @@ class Project(Base):
         unique=True,
     )
     created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True))
-    updated_at: Mapped[datetime | None] = mapped_column("updated_at", DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        "updated_at", DateTime(timezone=True), nullable=True
+    )
 
     deployments: Mapped[list["Deployment"]] = relationship(back_populates="project")

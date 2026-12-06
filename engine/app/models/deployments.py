@@ -5,7 +5,10 @@ from sqlalchemy import String, Integer, DateTime, ForeignKey, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
-from app.models.project import Project
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.models.project import Project
 
 
 class DeploymentStatus(str, Enum):
@@ -24,11 +27,14 @@ class DeploymentStatus(str, Enum):
 class Deployment(Base):
     __tablename__ = "deployment"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
     project_id: Mapped[uuid.UUID | None] = mapped_column(
-        "project_id", UUID(as_uuid=True),
+        "project_id",
+        UUID(as_uuid=True),
         ForeignKey("projects.id", ondelete="CASCADE"),
-        nullable=True
+        nullable=True,
     )
     status: Mapped[DeploymentStatus | None] = mapped_column(
         "deployment_status",

@@ -1,5 +1,4 @@
 import logging
-from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
@@ -8,7 +7,6 @@ from app.api.v1.router import api_router
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
-
 
 app = FastAPI(title=settings.PROJECT_NAME)
 
@@ -31,7 +29,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         },
     )
 
-
+ 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     first_error = exc.errors()[0] if exc.errors() else {}

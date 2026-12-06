@@ -19,7 +19,7 @@ from app.schemas.project import ProjectCreateRequest
 
 
 def create_project_and_deploy(
-    payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis
+        payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis
 ) -> dict:
     new_project = Project(
         user_id=user_id,
@@ -47,7 +47,7 @@ def create_project_and_deploy(
         "status": DeploymentStatus.QUEUED.value,
     }
 
-    r.hset(f"minipass:deploy:{dep_payload['id']}", mapping=dep_payload)
+    # r.hset(f"minipass:deploy:{dep_payload['id']}", mapping=dep_payload)
     r.lpush(f"minipaas:build_queue", json.dumps(dep_payload))
 
     return {
@@ -99,7 +99,7 @@ def list_projects(user_id: str, db: Session) -> list[dict]:
 
 
 def list_project_deployments(
-    project_id: uuid.UUID, user_id: str, db: Session
+        project_id: uuid.UUID, user_id: str, db: Session
 ) -> list[dict]:
     stmt = select(Project).where(Project.id == project_id, Project.user_id == user_id)
     project = db.scalar(stmt)
@@ -129,12 +129,12 @@ def list_project_deployments(
 
 
 def update_deployment(
-    deployment_id: uuid.UUID,
-    status: DeploymentStatus,
-    user_id: str | None,
-    container_name: str | None = None,
-    container_id: str | None = None,
-    host_port: int | None = None,
+        deployment_id: uuid.UUID,
+        status: DeploymentStatus,
+        user_id: str | None,
+        container_name: str | None = None,
+        container_id: str | None = None,
+        host_port: int | None = None,
 ) -> Deployment | None:
     dep_uuid = (
         deployment_id
@@ -210,7 +210,6 @@ def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None
         "status": container.status,
         "url": f"http://localhost:{host_port}",
     }
-
 
 # def parse_args():
 #     parser = argparse.ArgumentParser("Add a Github URL you wish to build with mini-paas")

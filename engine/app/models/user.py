@@ -22,3 +22,12 @@ class AuthSession(Base):
     user_id: Mapped[str] = mapped_column("user_id", String, ForeignKey("user.id"))
 
     user: Mapped["User"] = relationship()
+
+
+class Jwks(Base):
+    __tablename__ = "jwks"
+
+    id: Mapped[str] = mapped_column(String, primary_key=True)
+    public_key: Mapped[str] = mapped_column("public_key", String, nullable=False)
+    private_key: Mapped[str] = mapped_column("private_key", String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True))

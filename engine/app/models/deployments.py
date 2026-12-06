@@ -25,7 +25,7 @@ class DeploymentStatus(str, Enum):
 
 
 class Deployment(Base):
-    __tablename__ = "deployment"
+    __tablename__ = "deployments"
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

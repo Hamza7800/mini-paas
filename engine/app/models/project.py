@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy import String, Integer, DateTime
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -36,9 +36,18 @@ class Project(Base):
         nullable=True,
         unique=True,
     )
-    created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        "created_at",
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
     updated_at: Mapped[datetime | None] = mapped_column(
-        "updated_at", DateTime(timezone=True), nullable=True
+        "updated_at",
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        nullable=True,
     )
 
     deployments: Mapped[list["Deployment"]] = relationship(back_populates="project")

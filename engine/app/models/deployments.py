@@ -62,7 +62,12 @@ class Deployment(Base):
         Integer,
         nullable=True,
     )
-    created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        "created_at",
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
     updated_at: Mapped[datetime | None] = mapped_column(
         "updated_at",
         DateTime(timezone=True),

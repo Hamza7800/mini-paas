@@ -56,6 +56,8 @@ const Projects = () => {
   const router = useRouter();
   const projects = data?.data;
 
+  console.log(data);
+
   if (isPending) {
     return <h2>Loading....</h2>;
   }

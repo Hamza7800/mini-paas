@@ -1,8 +1,8 @@
 "use client";
 import {
   useDeploymentDetails,
-  useStopContainer,
-  useUpdateStatus,
+  // useStopContainer,
+  // useUpdateStatus,
 } from "@/hooks/use-project";
 import { Button, Card, Chip } from "@heroui/react";
 import {
@@ -45,7 +45,7 @@ const DeploymentsDetails = () => {
   const { deploymentId } = useParams<{ deploymentId: string }>();
   // Need to change this to get status update from POSTGRES
   const { data, isLoading, error } = useDeploymentDetails(deploymentId);
-  const { mutate: stopContainerAction } = useStopContainer();
+  // const { mutate: stopContainerAction } = useStopContainer();
 
   // TODO: NEED TO FIX THIS REDIS POSTGRES SYNC ISSUE
 
@@ -153,12 +153,11 @@ const DeploymentsDetails = () => {
           <Button variant="outline">Start</Button>
           <Button
             onClick={() => {
-              const res = stopContainerAction({
-                id: deploymentId,
-                containerName: data.container?.container_name ?? "",
-              });
-
-              console.log(res);
+              // const res = stopContainerAction({
+              //   id: deploymentId,
+              //   containerName: data.container?.container_name ?? "",
+              // });
+              // console.log(res);
             }}
           >
             Stop

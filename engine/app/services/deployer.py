@@ -18,7 +18,9 @@ from app.models.deployments import Deployment, DeploymentStatus
 from app.schemas.project import ProjectCreateRequest
 
 
-def create_project_and_deploy(payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis) -> dict:
+def create_project_and_deploy(
+    payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis
+) -> dict:
     new_project = Project(
         user_id=user_id,
         name=payload.name,
@@ -30,8 +32,7 @@ def create_project_and_deploy(payload: ProjectCreateRequest, user_id: str, db: S
     db.flush()
 
     new_deployment = Deployment(
-        project_id=new_project.id,
-        status=DeploymentStatus.QUEUED
+        project_id=new_project.id, status=DeploymentStatus.QUEUED
     )
     db.add(new_deployment)
     db.commit()
@@ -85,7 +86,11 @@ def list_projects(user_id: str, db: Session) -> list[dict]:
                 "subdomain": proj.subdomain,
                 "createdAt": proj.created_at,
                 "deploymentId": str(latest_dep.id) if latest_dep else None,
-                "status": latest_dep.status.value if latest_dep and latest_dep.status else None,
+                "status": (
+                    latest_dep.status.value
+                    if latest_dep and latest_dep.status
+                    else None
+                ),
                 "hostPort": latest_dep.host_port if latest_dep else None,
             }
         )
@@ -93,22 +98,18 @@ def list_projects(user_id: str, db: Session) -> list[dict]:
     return results
 
 
-def list_project_deployments(project_id: uuid.UUID, user_id: str, db: Session) -> list[dict]:
-    stmt = (
-        select(Project)
-        .where(
-            Project.id == project_id,
-            Project.user_id == user_id
-        )
-    )
+def list_project_deployments(
+    project_id: uuid.UUID, user_id: str, db: Session
+) -> list[dict]:
+    stmt = select(Project).where(Project.id == project_id, Project.user_id == user_id)
     project = db.scalar(stmt)
     if not project:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Project not found"
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found"
         )
     dep_stmt = (
-        select(Deployment).where(Deployment.project_id == project.id)
+        select(Deployment)
+        .where(Deployment.project_id == project.id)
         .order_by(Deployment.created_at.desc())
     )
     deployments_list = db.scalars(dep_stmt).all()
@@ -128,14 +129,18 @@ def list_project_deployments(project_id: uuid.UUID, user_id: str, db: Session) -
 
 
 def update_deployment(
-        deployment_id: uuid.UUID,
-        status: DeploymentStatus,
-        user_id: str | None,
-        container_name: str | None = None,
-        container_id: str | None = None,
-        host_port: int | None = None,
+    deployment_id: uuid.UUID,
+    status: DeploymentStatus,
+    user_id: str | None,
+    container_name: str | None = None,
+    container_id: str | None = None,
+    host_port: int | None = None,
 ) -> Deployment | None:
-    dep_uuid = deployment_id if isinstance(deployment_id, uuid.UUID) else uuid.UUID(deployment_id)
+    dep_uuid = (
+        deployment_id
+        if isinstance(deployment_id, uuid.UUID)
+        else uuid.UUID(deployment_id)
+    )
 
     with SessionLocal() as db:
         stmt = select(Deployment).where(Deployment.id == dep_uuid)
@@ -173,44 +178,39 @@ def update_deployment(
 
 
 def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None):
+    client = docker.from_env()
+    image_tag = f"minipaas-img-{repo_name.lower()}:latest"
+    logs = client.api.build(path=str(build_dir), tag=image_tag, rm=True, decode=True)
+    for chunk in logs:
+        if "stream" in chunk:
+            if on_log:
+                on_log(chunk["stream"])
+                # print(chunk['stream'], end="")
+            else:
+                print(chunk["stream"], end="")
+        elif "error" in chunk:
+            raise RuntimeError(chunk["error"])
+    container_name = f"minipaas-app-{repo_name}"
     try:
-        client = docker.from_env()
-        image_tag = f"minipaas-img-{repo_name.lower()}:latest"
-        logs = client.api.build(path=str(build_dir), tag=image_tag, rm=True, decode=True)
-        for chunk in logs:
-            if "stream" in chunk:
-                if on_log:
-                    on_log(chunk["stream"])
-                    # print(chunk['stream'], end="")
-                else:
-                    print(chunk['stream'], end="")
-            elif "error" in chunk:
-                raise RuntimeError(chunk["error"])
-        container_name = f"minipaas-app-{repo_name}"
-        try:
-            old = client.containers.get(container_name)
-            old.remove(force=True)
-        except NotFound as nf:
-            print("Container not found", nf)
-        container = client.containers.run(image_tag, name=container_name, detach=True, ports={f"{port}/tcp": None})
-        container.reload()
-        host_port = container.ports[f"{port}/tcp"][0]["HostPort"]
-        print(f"App live at http://localhost:{host_port}")
-        return {
-            "container_name": container_name,
-            "image_tag": image_tag,
-            "host_port": host_port,
-            "container_id": container.short_id,
-            "status": container.status,
-            "url": f"http://localhost:{host_port}"
-        }
+        old = client.containers.get(container_name)
+        old.remove(force=True)
+    except NotFound:
+        pass
+    container = client.containers.run(
+        image_tag, name=container_name, detach=True, ports={f"{port}/tcp": None}
+    )
+    container.reload()
+    host_port = container.ports[f"{port}/tcp"][0]["HostPort"]
+    print(f"App live at http://localhost:{host_port}")
+    return {
+        "container_name": container_name,
+        "image_tag": image_tag,
+        "host_port": host_port,
+        "container_id": container.short_id,
+        "status": container.status,
+        "url": f"http://localhost:{host_port}",
+    }
 
-    except DockerException as e:
-        print("Error", e)
-        return {
-            "error": e,
-            "success": False
-        }
 
 # def parse_args():
 #     parser = argparse.ArgumentParser("Add a Github URL you wish to build with mini-paas")

@@ -1,50 +1,23 @@
 import api from "@/lib/api-helper";
-import type { DeploymentStatus } from "@/server/db/schema";
+import {
+  ApiResponse,
+  DeploymentItem,
+  ProjectCreateData,
+  ProjectSummary,
+} from "./types";
 
-type DepPayload = {
-  id: string;
-  status: DeploymentStatus | null;
-  repo_url: string;
-  port: number;
+export const projectApi = {
+  create: (values: { name: string; repoUrl: string; internalPort: number }) =>
+    api.post<never, ApiResponse<ProjectCreateData>>("/projects", values),
+
+  list: () => api.get<never, ApiResponse<ProjectSummary[]>>("/projects"),
+
+  getDeployments: (projectId: string) =>
+    api.get<never, ApiResponse<DeploymentItem[]>>(`/projects/${projectId}`),
 };
 
-type ResponseData = {
-  id: string;
-  repo_url: string;
-  port: string;
-  status: string;
-};
-
-export const projectService = {
-  createDeployment: (payload: DepPayload): Promise<ResponseData> =>
-    api.post("/deploy", payload),
-};
-
-export interface DeploymentDetails {
-  id: string;
-  repo_url: string;
-  port: string;
-  status: string;
-  container?: {
-    container_name?: string;
-    image_tag?: string;
-    host_port?: string | number;
-    url?: string;
-  };
-}
-
-export type ContainerData = {
-  id: string;
-  name: string;
-  image: string[];
-  ports: any;
-  status: string;
-};
-
-export const deploymentService = {
-  deploymentDetails: (id: string) =>
-    api.get<never, DeploymentDetails>(`/deployments/${id}`),
-
-  stopContainer: (containerName: string): Promise<ContainerData> =>
-    api.post(`/containers/${containerName}/stop`),
+export const deploymentApi = {
+  deploymentsDetails: (id: string) => api.get<never, any>(`/deployments/${id}`),
+  // stopContainer: (containerName: string): Promise<ContainerData> =>
+  //   api.post(`/containers/${containerName}/stop`),
 };

@@ -41,8 +41,9 @@ router = APIRouter()
 #             detail=str(server_err),
 #         )
 
+
 @router.get("/deployments/{deployment_id}")
-def get_deployments_update(deployment_id: str):
+def deployments_details(deployment_id: str):
     data = redis_client.hgetall(f"minipaas:deploy:{deployment_id}")
     if not data:
         raise HTTPException(status_code=404, detail="Deployment not found")

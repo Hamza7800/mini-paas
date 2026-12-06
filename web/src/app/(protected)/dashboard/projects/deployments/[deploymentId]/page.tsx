@@ -82,14 +82,14 @@ const DeploymentsDetails = () => {
     color: "default" as const,
   };
 
-  const repoSlug = data.repo_url
-    .replace(/^https?:\/\/(www\.)?github\.com\//, "")
-    .replace(/\.git$/, "");
+  // const repoSlug = data?.repoUrl
+  //   .replace(/^https?:\/\/(www\.)?github\.com\//, "")
+  //   .replace(/\.git$/, "");
 
-  const appName =
-    data.container?.container_name?.replace(/^minipaas-app-/, "") ||
-    repoSlug.split("/")[1] ||
-    "Deployment";
+  // const appName =
+  //   data.container?.containerName?.replace(/^minipaas-app-/, "") ||
+  //   repoSlug.split("/")[1] ||
+  //   "Deployment";
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 py-8 space-y-6">
@@ -106,9 +106,9 @@ const DeploymentsDetails = () => {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
             <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-bold tracking-tight truncate">
+              {/* <h1 className="text-2xl font-bold tracking-tight truncate">
                 {appName}
-              </h1>
+              </h1> */}
               <Chip size="sm" variant="soft" color={currentStatus.color}>
                 <span className="flex items-center gap-1.5">
                   {currentStatus.inProgress ? (
@@ -121,8 +121,8 @@ const DeploymentsDetails = () => {
               </Chip>
             </div>
 
-            <a
-              href={data.repo_url.replace(/\.git$/, "")}
+            {/* <a
+              href={data?.repo_url.replace(/\.git$/, "")}
               target="_blank"
               rel="noreferrer"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary transition-colors"
@@ -130,7 +130,7 @@ const DeploymentsDetails = () => {
               <GitBranch className="h-4 w-4 shrink-0" />
               <span className="truncate">{repoSlug}</span>
               <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
-            </a>
+            </a> */}
           </div>
 
           {data.container?.url && (

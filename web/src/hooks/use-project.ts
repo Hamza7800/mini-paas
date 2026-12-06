@@ -6,22 +6,22 @@
 //   updateDeploymentStatus,
 // } from "@/actions/projects";
 import api from "@/lib/api-helper";
-import { deploymentService } from "@/lib/api-services";
 import { authClient } from "@/server/better-auth/auth-client";
 import { ProjectSchemaType } from "@/zod-schema/project";
 import { toast } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { project as projectSchema } from "@/zod-schema/project";
+import { deploymentApi, projectApi } from "@/lib/api-services";
 
 export const useProjects = () => {
   const { data } = authClient.useSession();
   return useQuery({
     queryKey: ["user-projects", data?.user.id],
     queryFn: async () => {
-      const res = await api.get("/projects");
-      // if (!res.success) {
-      //   throw new Error(res.message);
-      // }
+      const res = await projectApi.list();
+      if (!res.success) {
+        throw new Error(res.message);
+      }
       return res;
     },
     // enabled: !!isPending,
@@ -32,10 +32,10 @@ export const useProjectDeployments = (id: string) => {
   return useQuery({
     queryKey: ["project-deployments", id],
     queryFn: async () => {
-      const res = await api.get(`/projects/${id}`);
-      // if (!res?.success) {
-      //   throw new Error(res?.message);
-      // }
+      const res = await projectApi.getDeployments(id);
+      if (!res?.success) {
+        throw new Error(res?.message);
+      }
       return res.data;
     },
   });
@@ -52,18 +52,20 @@ export const useCreateProject = () => {
         };
       }
 
-      const res = await api.post("/projects", {
+      const res = await projectApi.create({
         name: parsed.data.name,
         repoUrl: parsed.data.repoUrl,
         internalPort: parsed.data.internalPort,
       });
-      // if (!res.success) {
-      //   throw new Error(res.message);
-      // }
+
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+
       return res;
     },
     onSuccess: (res) => {
-      toast("Created Project", { variant: "success" });
+      toast(res.message, { variant: "success" });
     },
     onError: (error: Error) => {
       toast(error.message, { variant: "danger" });
@@ -133,7 +135,7 @@ export const useCreateProject = () => {
 export const useDeploymentDetails = (deploymentId: string) => {
   return useQuery({
     queryKey: ["deployment-details", deploymentId],
-    queryFn: () => deploymentService.deploymentDetails(deploymentId),
+    queryFn: () => deploymentApi.deploymentsDetails(deploymentId),
 
     refetchInterval: (query) => {
       const status = query.state.data?.status;

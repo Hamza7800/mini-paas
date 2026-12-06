@@ -1,0 +1,40 @@
+import uuid
+from datetime import datetime
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import String, Integer, DateTime
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from app.db.session import Base
+from app.models.deployments import Deployment
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[str] = mapped_column("user_id", String, nullable=False)
+    name: Mapped[str] = mapped_column(
+        "project_name",
+        String,
+        nullable=False,
+    )
+    repo_url: Mapped[str] = mapped_column(
+        "repo_url",
+        String,
+        nullable=False,
+    )
+    internal_port: Mapped[int] = mapped_column(
+        "internal_port",
+        Integer,
+        nullable=False,
+        default=3000
+    )
+    subdomain: Mapped[str | None] = mapped_column(
+        "subdomain",
+        String,
+        nullable=True,
+        unique=True,
+    )
+    created_at: Mapped[datetime] = mapped_column("created_at", DateTime(timezone=True))
+    updated_at: Mapped[datetime | None] = mapped_column("updated_at", DateTime(timezone=True), nullable=True)
+
+    deployments: Mapped[list["Deployment"]] = relationship(back_populates="project")

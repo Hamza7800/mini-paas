@@ -1,0 +1,238 @@
+import json
+import uuid
+import docker
+import redis
+
+from pathlib import Path
+from datetime import datetime, timezone
+
+from docker.errors import NotFound, DockerException
+from docker.models.containers import Container
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.session import SessionLocal
+from app.models.project import Project
+from app.models.deployments import Deployment, DeploymentStatus
+from app.schemas.project import ProjectCreateRequest
+
+
+def create_project_and_deploy(payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis) -> dict:
+    new_project = Project(
+        user_id=user_id,
+        name=payload.name,
+        repo_url=str(payload.repoUrl),
+        internal_port=payload.internalPort,
+    )
+    db.add(new_project)
+
+    db.flush()
+
+    new_deployment = Deployment(
+        project_id=new_project.id,
+        status=DeploymentStatus.QUEUED
+    )
+    db.add(new_deployment)
+    db.commit()
+    db.refresh(new_deployment)
+
+    dep_payload = {
+        "id": str(new_deployment.id),
+        "project_id": str(new_project.id),
+        "name": new_project.name,
+        "repo_url": new_project.repo_url,
+        "port": str(new_project.internal_port),
+        "status": DeploymentStatus.QUEUED.value,
+    }
+
+    r.hset(f"minipass:deploy:{dep_payload['id']}", mapping=dep_payload)
+    r.lpush(f"minipaas:build_queue", json.dumps(dep_payload))
+
+    return {
+        "id": str(new_deployment.id),
+        "project_id": str(new_project.id),
+        "name": new_project.name,
+        "repo_url": new_project.repo_url,
+        "port": new_project.internal_port,
+        "status": DeploymentStatus.QUEUED.value,
+    }
+
+
+def list_projects(user_id: str, db: Session) -> list[dict]:
+    stmt = (
+        select(Project)
+        .where(Project.user_id == user_id)
+        .options(selectinload(Project.deployments))
+        .order_by(Project.created_at.desc())
+    )
+
+    user_projects = db.scalars(stmt).all()
+    results = []
+
+    for proj in user_projects:
+        latest_dep = (
+            max(proj.deployments, key=lambda d: d.created_at)
+            if proj.deployments
+            else None
+        )
+        results.append(
+            {
+                "id": str(proj.id),
+                "name": proj.name,
+                "repoUrl": proj.repo_url,
+                "internalPort": proj.internal_port,
+                "subdomain": proj.subdomain,
+                "createdAt": proj.created_at,
+                "deploymentId": str(latest_dep.id) if latest_dep else None,
+                "status": latest_dep.status.value if latest_dep and latest_dep.status else None,
+                "hostPort": latest_dep.host_port if latest_dep else None,
+            }
+        )
+
+    return results
+
+
+def list_project_deployments(project_id: uuid.UUID, user_id: str, db: Session) -> list[dict]:
+    stmt = (
+        select(Project)
+        .where(
+            Project.id == project_id,
+            Project.user_id == user_id
+        )
+    )
+    project = db.scalar(stmt)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found"
+        )
+    dep_stmt = (
+        select(Deployment).where(Deployment.project_id == project.id)
+        .order_by(Deployment.created_at.desc())
+    )
+    deployments_list = db.scalars(dep_stmt).all()
+
+    return [
+        {
+            "id": str(dep.id),
+            "projectId": str(dep.project_id),
+            "status": dep.status.value if dep.status else None,
+            "containerName": dep.container_name,
+            "hostPort": dep.host_port,
+            "createdAt": dep.created_at,
+            "updatedAt": dep.updated_at,
+        }
+        for dep in deployments_list
+    ]
+
+
+def update_deployment(
+        deployment_id: uuid.UUID,
+        status: DeploymentStatus,
+        user_id: str | None,
+        container_name: str | None = None,
+        container_id: str | None = None,
+        host_port: int | None = None,
+) -> Deployment | None:
+    dep_uuid = deployment_id if isinstance(deployment_id, uuid.UUID) else uuid.UUID(deployment_id)
+
+    with SessionLocal() as db:
+        stmt = select(Deployment).where(Deployment.id == dep_uuid)
+
+        if user_id is not None:
+            stmt = stmt.join(Project).where(Project.user_id == user_id)
+
+        deployment = db.scalar(stmt)
+        if not deployment:
+            return None
+
+        deployment.status = status
+        deployment.updated_at = datetime.now(timezone.utc)
+
+        if container_name is not None:
+            deployment.container_name = container_name
+        if container_id is not None:
+            deployment.container_id = container_id
+        if host_port is not None:
+            deployment.host_port = host_port
+
+        db.commit()
+        db.refresh(deployment)
+
+    #     OPTIONAL
+    # redis_updates = {"status": status.value}
+    # if container_name is not None:
+    #     redis_updates["container_name"] = container_name
+    # if host_port is not None:
+    #     redis_updates["host_port"] = str(host_port)
+    #
+    # redis_client.hset(f"minipaas:deploy:{dep_uuid}", mapping=redis_updates)
+
+    return deployment
+
+
+def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None):
+    try:
+        client = docker.from_env()
+        image_tag = f"minipaas-img-{repo_name.lower()}:latest"
+        logs = client.api.build(path=str(build_dir), tag=image_tag, rm=True, decode=True)
+        for chunk in logs:
+            if "stream" in chunk:
+                if on_log:
+                    on_log(chunk["stream"])
+                    # print(chunk['stream'], end="")
+                else:
+                    print(chunk['stream'], end="")
+            elif "error" in chunk:
+                raise RuntimeError(chunk["error"])
+        container_name = f"minipaas-app-{repo_name}"
+        try:
+            old = client.containers.get(container_name)
+            old.remove(force=True)
+        except NotFound as nf:
+            print("Container not found", nf)
+        container = client.containers.run(image_tag, name=container_name, detach=True, ports={f"{port}/tcp": None})
+        container.reload()
+        host_port = container.ports[f"{port}/tcp"][0]["HostPort"]
+        print(f"App live at http://localhost:{host_port}")
+        return {
+            "container_name": container_name,
+            "image_tag": image_tag,
+            "host_port": host_port,
+            "container_id": container.short_id,
+            "status": container.status,
+            "url": f"http://localhost:{host_port}"
+        }
+
+    except DockerException as e:
+        print("Error", e)
+        return {
+            "error": e,
+            "success": False
+        }
+
+# def parse_args():
+#     parser = argparse.ArgumentParser("Add a Github URL you wish to build with mini-paas")
+#
+#     parser.add_argument("repo_url")
+#     parser.add_argument("--port", type=int, default=None)
+#
+#     args = parser.parse_args()
+#     return args
+
+# def main():
+#     args = parse_args()
+#     build_dir, stack, repo_name = docker_engine.clone_repo(args.repo_url)
+#     print("Build Dir ", build_dir)
+#     print("Stack ", stack)
+#     is_created = docker_engine.prepare_dockerfile(build_dir, stack)
+#     if is_created:
+#         print("Dockerfile created and added to", build_dir)
+#         build_and_run(build_dir, repo_name, args.port)
+#     else:
+#         print("Unable to create Dockerfile")
+
+#
+# if __name__ == '__main__':
+#     main()

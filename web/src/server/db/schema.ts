@@ -2,7 +2,6 @@ import {
   boolean,
   index,
   integer,
-  jsonb,
   pgEnum,
   pgTable,
   pgTableCreator,
@@ -84,6 +83,16 @@ export const verification = pgTable(
   (table) => [index("verification_identifier_idx").on(table.identifier)]
 );
 
+export const jwks = pgTable("jwks", {
+  id: text("id").primaryKey(),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+  createdAt: timestamp("created_at").notNull(),
+  expiresAt: timestamp("expires_at"),
+  alg: text("alg"),
+  crv: text("crv"),
+});
+
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
@@ -134,7 +143,8 @@ export const deployments = createTable("deployments", {
   }),
   status: deploymentStatus("deployment_status").default("queued"),
   containerName: text("container_name"),
-  host_port: integer("host_port"),
+  containerId: text("container_id"),
+  hostPort: integer("host_port"),
   createdAt,
   updatedAt,
 });

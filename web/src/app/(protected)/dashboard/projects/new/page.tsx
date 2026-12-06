@@ -33,8 +33,10 @@ export default function CreateProject() {
     mutate(values, {
       onSuccess: (res) => {
         form.reset();
-        if (res.data?.id) {
-          router.push(`/dashboard/projects/deployments/${res.data?.id ?? ""}`);
+        //@ts-ignore
+        if (res?.data?.id) {
+          //@ts-ignore
+          router.push(`/dashboard/projects/deployments/${res?.data?.id ?? ""}`);
         }
         router.refresh();
       },

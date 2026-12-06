@@ -18,15 +18,15 @@ import { Button, Card, Chip } from "@heroui/react";
 import { useProjectDeployments } from "@/hooks/use-project";
 import type { DeploymentStatus } from "@/server/db/schema";
 
-type DeploymentItem = {
-  id: string;
-  projectId: string | null;
-  status: DeploymentStatus | null;
-  containerName: string | null;
-  host_port: number | null;
-  createdAt: Date | string;
-  updatedAt: Date | string | null;
-};
+// type DeploymentItem = {
+//   id: string;
+//   projectId: string | null;
+//   status: DeploymentStatus | null;
+//   containerName: string | null;
+//   host_port: number | null;
+//   createdAt: Date | string;
+//   updatedAt: Date | string | null;
+// };
 
 const statusMap: Record<
   string,
@@ -62,9 +62,7 @@ export default function ProjectDetails() {
   const { data, isLoading, error } = useProjectDeployments(id);
 
   // Supports both `res` ({ success, data: [...] }) or unwrapped array `[...]`
-  const deploymentsList: DeploymentItem[] = Array.isArray(data)
-    ? data
-    : data?.data ?? [];
+  const deploymentsList = Array.isArray(data) ? data : [];
 
   if (isLoading) {
     return (
@@ -197,7 +195,7 @@ export default function ProjectDetails() {
 
                         <span className="inline-flex items-center gap-1.5 font-mono">
                           <Server className="h-3.5 w-3.5" />
-                          Port: {dep.host_port ?? "Unassigned"}
+                          Port: {dep.hostPort ?? "Unassigned"}
                         </span>
                       </div>
                     </div>

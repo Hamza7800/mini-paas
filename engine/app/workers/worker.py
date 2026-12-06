@@ -66,4 +66,12 @@ while True:
             f"minipaas:deploy:{deployment_id}", mapping={"status": "failed"}
         )
         # r.hset(f"minipaas:logs:{deployment_id}", mapping={"error": str(error)})
+        update_deployment(
+            deployment_id=deployment_id,
+            status=DeploymentStatus.RUNNING,
+            container_name=None,
+            host_port=None,
+            container_id=None,
+            user_id=None,
+        )
         print(error)

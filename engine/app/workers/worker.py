@@ -4,6 +4,7 @@ from app.api.deps import get_redis
 from app.clients import docker_engine
 from app.services.deployer import build_and_run, update_deployment
 from app.models.deployments import Deployment, DeploymentStatus
+from app.services.events import publish_deployment_status
 
 print("Worker Started")
 # NEED TO FIX LOST OF BUGS SPECIALLY WITH KEYS
@@ -30,6 +31,11 @@ while True:
             container_id=None,
             user_id=None,
         )
+        publish_deployment_status(
+            redis_client,
+            deployment_id,
+            DeploymentStatus.CLONING,
+        )
 
         # redis_client.hset(
         #     f"minipaas:deploy:{deployment_id}", mapping={"status": "cloning"}
@@ -44,6 +50,11 @@ while True:
             host_port=None,
             container_id=None,
             user_id=None,
+        )
+        publish_deployment_status(
+            redis_client,
+            deployment_id,
+            DeploymentStatus.BUILDING,
         )
 
         # redis_client.hset(
@@ -72,6 +83,12 @@ while True:
             user_id=None,
         )
 
+        publish_deployment_status(
+            redis_client,
+            deployment_id,
+            DeploymentStatus.RUNNING,
+        )
+
         # redis_client.hset(
         #     f"minipaas:deploy:{deployment_id}",
         #     mapping={"status": "running", "container": json.dumps(container)},
@@ -89,5 +106,10 @@ while True:
             host_port=None,
             container_id=None,
             user_id=None,
+        )
+        publish_deployment_status(
+            redis_client,
+            deployment_id,
+            DeploymentStatus.FAILED,
         )
         print(error)

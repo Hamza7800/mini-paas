@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 @router.get("/deployments/{deployment_id}")
-def deployments_details(deployment_id: str, db: Session = Depends(get_db())):
+def deployments_details(deployment_id: str, db: Session = Depends(get_db)):
     deployment = db.get(Deployment, deployment_id)
     if not deployment:
         raise HTTPException(

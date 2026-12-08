@@ -1,16 +1,18 @@
 import asyncio
 import json
-
+import logging
 from fastapi import APIRouter, HTTPException, status, Depends, Request, Header
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from fastapi.responses import StreamingResponse
+from redis.exceptions import RedisError, TimeoutError as RedisTimeoutError
 
 from app.api.deps import get_db, get_redis, get_current_user
 from app.models import Deployment, User, Project
 from app.api.deps import get_current_user, get_db, get_redis
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 @router.get("/{deployment_id}")
@@ -37,8 +39,12 @@ async def deployment_events(
     deployment = db.scalar(
         select(Deployment)
         .join(Project, Deployment.project_id == Project.id)
-        .where(Deployment.id == deployment_id, Project.user_id == current_user.id)
+        .where(
+            Deployment.id == deployment_id,
+            Project.user_id == current_user.id,
+        )
     )
+
     if not deployment:
         raise HTTPException(
             status_code=404,
@@ -48,15 +54,39 @@ async def deployment_events(
     stream_key = f"minipaas:events:{deployment_id}"
 
     async def event_generator():
-        cursor = last_event_id or "$"
+        cursor = last_event_id or "0-0"
+
+        terminal_statuses = {
+            "RUNNING",
+            "FAILED",
+            "CANCELLED",
+        }
 
         while not await request.is_disconnected():
-            messages = await asyncio.to_thread(
-                redis_client.xread,
-                {stream_key: cursor},
-                count=10,
-                block=15000,
-            )
+            try:
+                messages = await asyncio.to_thread(
+                    redis_client.xread,
+                    {stream_key: cursor},
+                    count=10,
+                    block=15000,
+                )
+
+            except RedisTimeoutError:
+                logger.warning(
+                    "Redis XREAD timed out for deployment %s",
+                    deployment_id,
+                )
+                yield ": keep-alive\n\n"
+                continue
+
+            except RedisError:
+                logger.exception(
+                    "Redis error while streaming deployment %s",
+                    deployment_id,
+                )
+                yield ": keep-alive\n\n"
+                await asyncio.sleep(2)
+                continue
 
             if not messages:
                 yield ": keep-alive\n\n"
@@ -71,6 +101,7 @@ async def deployment_events(
                         return str(value)
 
                     cursor = decode(message_id)
+
                     payload = {
                         decode(key): decode(value) for key, value in fields.items()
                     }
@@ -81,12 +112,8 @@ async def deployment_events(
                         f"data: {json.dumps(payload)}\n\n"
                     )
 
-                    if payload.get("status", "").upper() in {
-                        "RUNNING",
-                        "FAILED",
-                        "CANCELLED",
-                    }:
-                        break
+                    if payload.get("status", "").upper() in terminal_statuses:
+                        return
 
     return StreamingResponse(
         event_generator(),

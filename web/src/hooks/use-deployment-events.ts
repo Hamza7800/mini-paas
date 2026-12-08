@@ -65,20 +65,21 @@ export function useDeploymentEvents(deploymentId: string) {
               const eventData = JSON.parse(message.data);
               console.log("Deployment event:", message.data);
 
-              // Ask React Query to fetch the latest deployment from PostgreSQL.
+              const terminalStatuses = ["RUNNING", "FAILED", "CANCELLED"];
+
               void queryClient.invalidateQueries({
                 queryKey: ["deployment-details", deploymentId],
               });
-              void queryClient.invalidateQueries({
-                queryKey: ["project-deployments"],
-              });
-              void queryClient.invalidateQueries({
-                queryKey: ["user-projects"],
-              });
-
-              const terminalStatuses = ["RUNNING", "FAILED", "CANCELLED"];
 
               if (terminalStatuses.includes(eventData.status?.toUpperCase())) {
+                console.log("Deployment finished. Closing SSE connection.");
+                void queryClient.invalidateQueries({
+                  queryKey: ["project-deployments"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["user-projects"],
+                });
+
                 controller.abort();
               }
             },

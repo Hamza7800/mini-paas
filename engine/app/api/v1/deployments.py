@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import select
 from fastapi.responses import StreamingResponse
 from redis.exceptions import RedisError, TimeoutError as RedisTimeoutError
-
+from app.core.redis_keys import deployment_events_key
 from app.api.deps import get_db, get_redis, get_current_user
 from app.models import Deployment, User, Project
 from app.api.deps import get_current_user, get_db, get_redis
@@ -36,6 +36,7 @@ async def deployment_events(
     redis_client=Depends(get_redis),
     current_user: User = Depends(get_current_user),
 ):
+
     deployment = db.scalar(
         select(Deployment)
         .join(Project, Deployment.project_id == Project.id)
@@ -51,7 +52,7 @@ async def deployment_events(
             detail="Deployment not found",
         )
 
-    stream_key = f"minipaas:events:{deployment_id}"
+    stream_key = deployment_events_key(deployment_id)
 
     async def event_generator():
         cursor = last_event_id or "0-0"

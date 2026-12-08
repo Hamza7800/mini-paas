@@ -6,71 +6,71 @@
 //   updateDeploymentStatus,
 // } from "@/actions/projects";
 import api from "@/lib/api-helper";
-import { authClient } from "@/server/better-auth/auth-client";
-import { ProjectSchemaType } from "@/zod-schema/project";
-import { toast } from "@heroui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { project as projectSchema } from "@/zod-schema/project";
-import { deploymentApi, projectApi } from "@/lib/api-services";
+import {authClient} from "@/server/better-auth/auth-client";
+import {ProjectSchemaType} from "@/zod-schema/project";
+import {toast} from "@heroui/react";
+import {useMutation, useQuery} from "@tanstack/react-query";
+import {project as projectSchema} from "@/zod-schema/project";
+import {deploymentApi, projectApi} from "@/lib/api-services";
 
 export const useProjects = () => {
-  const { data } = authClient.useSession();
-  return useQuery({
-    queryKey: ["user-projects", data?.user.id],
-    queryFn: async () => {
-      const res = await projectApi.list();
-      if (!res.success) {
-        throw new Error(res.message);
-      }
-      return res;
-    },
-    // enabled: !!isPending,
-  });
+    const {data} = authClient.useSession();
+    return useQuery({
+        queryKey: ["user-projects", data?.user.id],
+        queryFn: async () => {
+            const res = await projectApi.list();
+            if (!res.success) {
+                throw new Error(res.message);
+            }
+            return res;
+        },
+        // enabled: !!isPending,
+    });
 };
 
 export const useProjectDeployments = (id: string) => {
-  return useQuery({
-    queryKey: ["project-deployments", id],
-    queryFn: async () => {
-      const res = await projectApi.getDeployments(id);
-      if (!res?.success) {
-        throw new Error(res?.message);
-      }
-      return res.data;
-    },
-  });
+    return useQuery({
+        queryKey: ["project-deployments", id],
+        queryFn: async () => {
+            const res = await projectApi.getDeployments(id);
+            if (!res?.success) {
+                throw new Error(res?.message);
+            }
+            return res.data;
+        },
+    });
 };
 
 export const useCreateProject = () => {
-  return useMutation({
-    mutationFn: async (values: ProjectSchemaType) => {
-      const parsed = projectSchema.safeParse(values);
-      if (!parsed.success) {
-        return {
-          success: false,
-          message: "Invalid Data",
-        };
-      }
+    return useMutation({
+        mutationFn: async (values: ProjectSchemaType) => {
+            const parsed = projectSchema.safeParse(values);
+            if (!parsed.success) {
+                return {
+                    success: false,
+                    message: "Invalid Data",
+                };
+            }
 
-      const res = await projectApi.create({
-        name: parsed.data.name,
-        repoUrl: parsed.data.repoUrl,
-        internalPort: parsed.data.internalPort,
-      });
+            const res = await projectApi.create({
+                name: parsed.data.name,
+                repoUrl: parsed.data.repoUrl,
+                internalPort: parsed.data.internalPort,
+            });
 
-      if (!res.success) {
-        throw new Error(res.message);
-      }
+            if (!res.success) {
+                throw new Error(res.message);
+            }
 
-      return res;
-    },
-    onSuccess: (res) => {
-      toast(res.message, { variant: "success" });
-    },
-    onError: (error: Error) => {
-      toast(error.message, { variant: "danger" });
-    },
-  });
+            return res;
+        },
+        onSuccess: (res) => {
+            toast(res.message, {variant: "success"});
+        },
+        onError: (error: Error) => {
+            toast(error.message, {variant: "danger"});
+        },
+    });
 };
 
 // export const useUpdateStatus = () => {
@@ -133,17 +133,17 @@ export const useCreateProject = () => {
 // };
 
 export const useDeploymentDetails = (deploymentId: string) => {
-  return useQuery({
-    queryKey: ["deployment-details", deploymentId],
-    queryFn: () => deploymentApi.deploymentsDetails(deploymentId),
-
-    refetchInterval: (query) => {
-      const status = query.state.data?.status;
-      return ["active", "exited", "running", "failed", "crashed"].includes(
-        status ?? ""
-      )
-        ? false
-        : 3000;
-    },
-  });
+    return useQuery({
+        queryKey: ["deployment-details", deploymentId],
+        queryFn: () => deploymentApi.deploymentsDetails(deploymentId),
+        refetchInterval: false
+        // refetchInterval: (query) => {
+        //   const status = query.state.data?.status;
+        //   return ["active", "exited", "running", "failed", "crashed"].includes(
+        //     status ?? ""
+        //   )
+        //     ? false
+        //     : 3000;
+        // },
+    });
 };

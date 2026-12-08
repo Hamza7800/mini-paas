@@ -87,6 +87,7 @@ def get_current_user(
             algorithms=["EdDSA", "RS256", "ES256"],
             issuer=settings.BETTER_AUTH_URL,
             audience=settings.BETTER_AUTH_URL,
+            leeway=60
         )
     except HTTPException:
         raise

@@ -62,13 +62,25 @@ export function useDeploymentEvents(deploymentId: string) {
 
             onmessage(message) {
               if (message.event !== "deployment") return;
-
+              const eventData = JSON.parse(message.data);
               console.log("Deployment event:", message.data);
 
               // Ask React Query to fetch the latest deployment from PostgreSQL.
               void queryClient.invalidateQueries({
                 queryKey: ["deployment-details", deploymentId],
               });
+              void queryClient.invalidateQueries({
+                queryKey: ["project-deployments"],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ["user-projects"],
+              });
+
+              const terminalStatuses = ["RUNNING", "FAILED", "CANCELLED"];
+
+              if (terminalStatuses.includes(eventData.status?.toUpperCase())) {
+                controller.abort();
+              }
             },
 
             onerror(error) {

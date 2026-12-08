@@ -29,7 +29,10 @@ def get_containers(docker_client: docker.DockerClient = Depends(get_docker)):
 #         raise errors.NotFound("Not a managed mini-paas container")
 #     return container
 
-def get_managed_container(container_id: str, docker_client: docker.DockerClient = Depends(get_docker)) -> Container:
+
+def get_managed_container(
+    container_id: str, docker_client: docker.DockerClient = Depends(get_docker)
+) -> Container:
     try:
         container = docker_client.containers.get(container_id)
         if not container.name.startswith("minipaas-app-"):
@@ -37,16 +40,11 @@ def get_managed_container(container_id: str, docker_client: docker.DockerClient 
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Not a managed mini-paas container",
             )
+        return container
     except errors.NotFound as nf:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(nf)
-        )
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(nf))
     except errors.APIError as ae:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(ae)
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ae))
 
 
 def format_container(container: Container, override_status: str | None = None) -> dict:
@@ -104,8 +102,11 @@ def restart_container(container: Container = Depends(get_managed_container)):
 
 
 @router.delete("/{container_id}")
-def delete_container(remove_image: bool = True, docker_client: docker.DockerClient = Depends(get_docker),
-                     container: Container = Depends(get_managed_container)):
+def delete_container(
+    remove_image: bool = True,
+    docker_client: docker.DockerClient = Depends(get_docker),
+    container: Container = Depends(get_managed_container),
+):
     try:
         # container = get_container(container_id)
         image_id = container.image.id if container.image else None
@@ -135,7 +136,9 @@ def delete_container(remove_image: bool = True, docker_client: docker.DockerClie
 
 
 @router.get("/{container_id}/logs")
-def get_container_logs(tail: int = 100, container: Container = Depends(get_managed_container)):
+def get_container_logs(
+    tail: int = 100, container: Container = Depends(get_managed_container)
+):
     try:
         # container = get_container(container_id)
         logs = container.logs(tail=tail).decode("utf-8", errors="replace")

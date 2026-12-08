@@ -17,32 +17,27 @@ router = APIRouter()
 def deployments_details(deployment_id: str, db: Session = Depends(get_db)):
     deployment = db.get(Deployment, deployment_id)
     if not deployment:
-        raise HTTPException(
-            status_code=404,
-            detail="Deployment not found"
-        )
+        raise HTTPException(status_code=404, detail="Deployment not found")
 
     return deployment
 
 
 @router.get("/{deployment_id}/events")
 async def deployment_events(
-        deployment_id: str,
-        request: Request,
-        last_event_id: str | None = Header(
-            default=None,
-            alias="Last-Event-ID",
-        ),
-        db: Session = Depends(get_db),
-        redis_client=Depends(get_redis),
-        current_user: User = Depends(get_current_user),
+    deployment_id: str,
+    request: Request,
+    last_event_id: str | None = Header(
+        default=None,
+        alias="Last-Event-ID",
+    ),
+    db: Session = Depends(get_db),
+    redis_client=Depends(get_redis),
+    current_user: User = Depends(get_current_user),
 ):
     deployment = db.scalar(
         select(Deployment)
         .join(Project, Deployment.project_id == Project.id)
-        .where(Deployment.id == deployment_id,
-               Project.user_id == current_user.id
-               )
+        .where(Deployment.id == deployment_id, Project.user_id == current_user.id)
     )
     if not deployment:
         raise HTTPException(
@@ -69,6 +64,7 @@ async def deployment_events(
 
             for _, entries in messages:
                 for message_id, fields in entries:
+
                     def decode(value):
                         if isinstance(value, bytes):
                             return value.decode("utf-8")
@@ -76,8 +72,7 @@ async def deployment_events(
 
                     cursor = decode(message_id)
                     payload = {
-                        decode(key): decode(value)
-                        for key, value in fields.items()
+                        decode(key): decode(value) for key, value in fields.items()
                     }
 
                     yield (
@@ -85,6 +80,13 @@ async def deployment_events(
                         f"event: deployment\n"
                         f"data: {json.dumps(payload)}\n\n"
                     )
+
+                    if payload.get("status", "").upper() in {
+                        "RUNNING",
+                        "FAILED",
+                        "CANCELLED",
+                    }:
+                        break
 
     return StreamingResponse(
         event_generator(),

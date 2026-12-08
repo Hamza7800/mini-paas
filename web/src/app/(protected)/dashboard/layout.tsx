@@ -1,12 +1,30 @@
-import Link from "next/link";
+import { AppSidebar } from "@/app/(protected)/dashboard/_components/app-sidebar";
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { ReactNode } from "react";
+import { SiteHeader } from "@/app/(protected)/dashboard/_components/side-header";
 
 const DashboardLayout = ({ children }: { children: ReactNode }) => {
   return (
-    <>
-      {/* <Link href={"/dashboard"}>Home</Link> */}
-      {children}
-    </>
+    <SidebarProvider
+      style={
+        {
+          "--sidebar-width": "calc(var(--spacing) * 58)",
+          "--header-height": "calc(var(--spacing) * 12)",
+        } as React.CSSProperties
+      }
+    >
+      <AppSidebar variant="inset" />
+      <SidebarInset>
+        <SiteHeader />
+        {/* <div className="flex flex-1 flex-col"> */}
+        <div className="@container/main flex flex-1 flex-col gap-2">
+          {/* <div className="flex flex-col gap-4 py-4 md:gap-6 md:py-6"> */}
+          {children}
+          {/* </div> */}
+          {/* </div> */}
+        </div>
+      </SidebarInset>
+    </SidebarProvider>
   );
 };
 

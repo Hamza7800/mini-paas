@@ -1,12 +1,13 @@
-@import url("https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&display=swap");
 @import "tailwindcss";
 @import "@heroui/styles";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
 
 /*
- * HeroUI Theme Customization
- * Add this to your global.css after importing @heroui/styles
- * Only includes variables users need to customize
- * @see https://heroui.com/docs/react/getting-started/theming
+ * HeroUI v3 + shadcn/ui Sidebar Theme
  */
 
 :root,
@@ -14,13 +15,13 @@
 .default,
 [data-theme="light"],
 [data-theme="default"] {
-  /* Theme Colors (Light Mode) */
+  /* HeroUI Theme Colors (Light Mode) */
   --accent: oklch(0 0 0);
   --accent-foreground: oklch(99.11% 0 0);
   --background: oklch(97.02% 0 0);
   --border: oklch(90% 0 0);
-  --danger: oklch(0.573 0.2249 21.97);
-  --danger-foreground: oklch(98% 0.02 21.97);
+  --danger: oklch(65.32% 0.2328 355.28);
+  --danger-foreground: oklch(99.11% 0 0);
   --default: oklch(94% 0 0);
   --default-foreground: oklch(21.03% 0.0059 0);
   --field-background: oklch(100% 0 0);
@@ -36,37 +37,51 @@
   --segment: oklch(100% 0 0);
   --segment-foreground: oklch(21.03% 0 0);
   --separator: oklch(92% 0 0);
-  --success: oklch(0.6277 0.1604 153.06);
-  --success-foreground: oklch(98% 0.016 153.06);
+  --success: oklch(73.29% 0.1935 120.35);
+  --success-foreground: oklch(21.03% 0.0059 120.35);
   --surface: oklch(100% 0 0);
   --surface-foreground: oklch(21.03% 0 0);
   --surface-secondary: oklch(95.24% 0 0);
   --surface-secondary-foreground: oklch(21.03% 0 0);
   --surface-tertiary: oklch(93.73% 0 0);
   --surface-tertiary-foreground: oklch(21.03% 0 0);
-  --warning: oklch(0.8446 0.1525 80.6);
-  --warning-foreground: oklch(15% 0.0457 80.6);
+  --warning: oklch(78.19% 0.1585 41.87);
+  --warning-foreground: oklch(21.03% 0.0059 41.87);
   --accent-soft-foreground: oklch(0 0 0);
+
+  /* shadcn/ui Compatibility & Sidebar Variables (Light Mode) */
+  --ring: oklch(0 0 0);
+  --input: oklch(90% 0 0);
+  --muted-foreground: oklch(55.17% 0 0);
+  --sidebar: oklch(98.5% 0 0);
+  --sidebar-foreground: oklch(21.03% 0 0);
+  --sidebar-primary: oklch(0 0 0);
+  --sidebar-primary-foreground: oklch(99.11% 0 0);
+  --sidebar-accent: oklch(94% 0 0);
+  --sidebar-accent-foreground: oklch(21.03% 0 0);
+  --sidebar-border: oklch(90% 0 0);
+  --sidebar-ring: oklch(0 0 0);
 
   /* Border Radius */
   --radius: 0.25rem;
-  --field-radius: 0.25rem;
+  --field-radius: 0.125rem;
 
   /* Font Family */
-  /* Make sure to load Inter font in your app */
-  --font-sans: var(--font-inter);
+  --font-jetbrains-mono: "JetBrains Mono", monospace;
+  --font-sans: var(--font-jetbrains-mono);
+  --font-mono: var(--font-jetbrains-mono);
 }
 
 .dark,
 [data-theme="dark"] {
   color-scheme: dark;
-  /* Theme Colors (Dark Mode) */
+  /* HeroUI Theme Colors (Dark Mode) */
   --accent: oklch(0.9848 0 0);
   --accent-foreground: oklch(15% 0 0);
   --background: oklch(12% 0 0);
   --border: oklch(28% 0 0);
-  --danger: oklch(0.7044 0.1872 23.19);
-  --danger-foreground: oklch(15% 0.05 23.19);
+  --danger: oklch(59.4% 0.1967 354.17);
+  --danger-foreground: oklch(99.11% 0 0);
   --default: oklch(27.4% 0 0);
   --default-foreground: oklch(99.11% 0 0);
   --field-background: oklch(21.03% 0 0);
@@ -82,129 +97,288 @@
   --segment: oklch(39.64% 0 0);
   --segment-foreground: oklch(99.11% 0 0);
   --separator: oklch(25% 0 0);
-  --success: oklch(0.6514 0.1321 156.22);
-  --success-foreground: oklch(15% 0.0396 156.22);
+  --success: oklch(73.29% 0.1935 120.35);
+  --success-foreground: oklch(21.03% 0.0059 120.35);
   --surface: oklch(21.03% 0 0);
   --surface-foreground: oklch(99.11% 0 0);
   --surface-secondary: oklch(25.7% 0 0);
   --surface-secondary-foreground: oklch(99.11% 0 0);
   --surface-tertiary: oklch(27.21% 0 0);
   --surface-tertiary-foreground: oklch(99.11% 0 0);
-  --warning: oklch(0.8803 0.1348 86.06);
-  --warning-foreground: oklch(15% 0.0404 86.06);
+  --warning: oklch(82.03% 0.1388 45.88);
+  --warning-foreground: oklch(21.03% 0.0059 45.88);
   --accent-soft-foreground: oklch(0.9848 0 0);
+
+  /* shadcn/ui Compatibility & Sidebar Variables (Dark Mode) */
+  --ring: oklch(0.9848 0 0);
+  --input: oklch(28% 0 0);
+  --muted-foreground: oklch(70.5% 0 0);
+  --sidebar: oklch(16% 0 0);
+  --sidebar-foreground: oklch(99.11% 0 0);
+  --sidebar-primary: oklch(0.9848 0 0);
+  --sidebar-primary-foreground: oklch(15% 0 0);
+  --sidebar-accent: oklch(25.7% 0 0);
+  --sidebar-accent-foreground: oklch(99.11% 0 0);
+  --sidebar-border: oklch(28% 0 0);
+  --sidebar-ring: oklch(0.9848 0 0);
+}
+
+/* Map shadcn/ui & Sidebar variables to Tailwind v4 utilities */
+@theme inline {
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: "Poppins", sans-serif;
+  font-family: "JetBrains Mono", monospace;
+  font-optical-sizing: auto;
 }
 
-.poppins-thin {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-thin {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 100;
   font-style: normal;
 }
 
-.poppins-extralight {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-extralight {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 200;
   font-style: normal;
 }
 
-.poppins-light {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-light {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 300;
   font-style: normal;
 }
 
-.poppins-regular {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-regular {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 400;
   font-style: normal;
 }
 
-.poppins-medium {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-medium {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 500;
   font-style: normal;
 }
 
-.poppins-semibold {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-semibold {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 600;
   font-style: normal;
 }
 
-.poppins-bold {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-bold {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 700;
   font-style: normal;
 }
 
-.poppins-extrabold {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-extrabold {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 800;
   font-style: normal;
 }
 
-.poppins-black {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-black {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 900;
   font-style: normal;
 }
 
-.poppins-thin-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-thin-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 100;
   font-style: italic;
 }
 
-.poppins-extralight-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-extralight-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 200;
   font-style: italic;
 }
 
-.poppins-light-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-light-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 300;
   font-style: italic;
 }
 
-.poppins-regular-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-regular-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 400;
   font-style: italic;
 }
 
-.poppins-medium-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-medium-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 500;
   font-style: italic;
 }
 
-.poppins-semibold-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-semibold-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 600;
   font-style: italic;
 }
 
-.poppins-bold-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-bold-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 700;
   font-style: italic;
 }
 
-.poppins-extrabold-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-extrabold-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 800;
   font-style: italic;
 }
 
-.poppins-black-italic {
-  font-family: "Poppins", sans-serif;
+.jetbrains-mono-black-italic {
+  font-family: "JetBrains Mono", monospace;
   font-weight: 900;
   font-style: italic;
+}
+/*
+ ---break---
+ */
+@theme inline {
+  --font-heading: var(--font-mono);
+  --font-mono: var(--font-mono);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+/*
+ ---break---
+ */
+:root {
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.879 0.169 91.605);
+  --chart-2: oklch(0.769 0.188 70.08);
+  --chart-3: oklch(0.666 0.179 58.318);
+  --chart-4: oklch(0.555 0.163 48.998);
+  --chart-5: oklch(0.473 0.137 46.201);
+  --radius: 0.45rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+}
+/*
+ ---break---
+ */
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.879 0.169 91.605);
+  --chart-2: oklch(0.769 0.188 70.08);
+  --chart-3: oklch(0.666 0.179 58.318);
+  --chart-4: oklch(0.555 0.163 48.998);
+  --chart-5: oklch(0.473 0.137 46.201);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+/*
+ ---break---
+ */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-mono;
+  }
 }

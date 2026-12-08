@@ -49,13 +49,13 @@ export default function CreateProject() {
         <Card.Header className="flex flex-col items-center space-y-1 text-center pb-6">
           <div className="flex justify-center mb-2">
             <div className="rounded-full bg-primary/10 p-2.5">
-              <FolderGit2 className="h-6 w-6 text-primary" />
+              <FolderGit2 className="h-6 w-6" />
             </div>
           </div>
           <Card.Title className="text-2xl font-bold">
             Create New Project
           </Card.Title>
-          <Card.Description>
+          <Card.Description className="text-primary">
             Connect your Git repository and configure your deployment port
           </Card.Description>
         </Card.Header>
@@ -83,6 +83,7 @@ export default function CreateProject() {
                   <Input
                     ref={field.ref}
                     id="project-name"
+                    variant="secondary"
                     placeholder="my-awesome-app"
                   />
                   {fieldState.error?.message && (
@@ -110,6 +111,7 @@ export default function CreateProject() {
                   <Input
                     ref={field.ref}
                     id="project-repo"
+                    variant="secondary"
                     placeholder="https://github.com"
                   />
                   {fieldState.error?.message && (
@@ -141,7 +143,12 @@ export default function CreateProject() {
                   }}
                 >
                   <Label htmlFor="project-port">Internal Port</Label>
-                  <Input ref={field.ref} id="project-port" placeholder="3000" />
+                  <Input
+                    variant="secondary"
+                    ref={field.ref}
+                    id="project-port"
+                    placeholder="3000"
+                  />
                   {fieldState.error?.message && (
                     <FieldError>{fieldState.error.message}</FieldError>
                   )}

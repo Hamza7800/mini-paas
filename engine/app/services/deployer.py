@@ -211,6 +211,7 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
         tag=image_tag,
         rm=True,
         forcerm=True,
+        nocache=True,
         decode=True,
         pull=True,
         timeout=600,

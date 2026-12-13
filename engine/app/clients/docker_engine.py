@@ -59,8 +59,9 @@ RUN if [ -f package-lock.json ]; then \\
       corepack enable pnpm && pnpm install --frozen-lockfile; \\
     else \\
       echo "No lockfile found." && exit 1; \\
-    fi && mkdir -p node_modules
-
+    fi
+    
+RUN  mkdir -p /app/node_modules
 FROM node:{node_version} as builder
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules

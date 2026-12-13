@@ -59,7 +59,7 @@ RUN if [ -f package-lock.json ]; then \\
       corepack enable pnpm && pnpm install --frozen-lockfile; \\
     else \\
       echo "No lockfile found." && exit 1; \\
-    fi
+    fi && mkdir -p node_modules
 
 FROM node:{node_version} as builder
 WORKDIR /app
@@ -75,7 +75,7 @@ ENV NODE_ENV=production
 COPY --from=builder /app .
 EXPOSE {port}
 
-CMD ["npm", "start"]
+CMD ["sh", "-c", "if [ -f pnpm-lock.yaml ]; then corepack enable pnpm && pnpm start; elif [ -f yarn.lock ]; then corepack enable yarn && yarn start; else npm start; fi"]
 """.strip(),
         encoding="utf-8"
     )

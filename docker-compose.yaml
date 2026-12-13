@@ -3,6 +3,7 @@ services:
     image: postgres:16-alpine
     container_name: minipaas-db
     restart: unless-stopped
+    runtime: runc
     environment:
       POSTGRES_USER: minipaas
       POSTGRES_PASSWORD: minipaas_dev_password
@@ -12,7 +13,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U minipaas -d minipaas"]
+      test: [ "CMD-SHELL", "pg_isready -U minipaas -d minipaas" ]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -21,13 +22,14 @@ services:
     image: redis:7-alpine
     container_name: minipaas-redis
     restart: unless-stopped
+    runtime: runc
     command: redis-server --appendonly yes --maxmemory-policy noeviction
     ports:
       - "6379:6379"
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5

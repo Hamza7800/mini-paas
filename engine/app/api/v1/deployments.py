@@ -26,17 +26,16 @@ def deployments_details(deployment_id: str, db: Session = Depends(get_db)):
 
 @router.get("/{deployment_id}/events")
 async def deployment_events(
-    deployment_id: str,
-    request: Request,
-    last_event_id: str | None = Header(
-        default=None,
-        alias="Last-Event-ID",
-    ),
-    db: Session = Depends(get_db),
-    redis_client=Depends(get_redis),
-    current_user: User = Depends(get_current_user),
+        deployment_id: str,
+        request: Request,
+        last_event_id: str | None = Header(
+            default=None,
+            alias="Last-Event-ID",
+        ),
+        db: Session = Depends(get_db),
+        redis_client=Depends(get_redis),
+        current_user: User = Depends(get_current_user),
 ):
-
     deployment = db.scalar(
         select(Deployment)
         .join(Project, Deployment.project_id == Project.id)

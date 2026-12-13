@@ -43,6 +43,13 @@
       "when": 1796517674280,
       "tag": "0005_strong_queen_noir",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797148025645,
+      "tag": "0006_left_fenris",
+      "breakpoints": true
     }
   ]
 }

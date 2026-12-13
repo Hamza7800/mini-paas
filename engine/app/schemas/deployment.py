@@ -13,3 +13,8 @@ class DeployResponse(BaseModel):
     image_tag: str
     host_port: str
     url: str
+
+
+class NewDeploy(BaseModel):
+    id: str
+    status: str

@@ -18,6 +18,20 @@ from app.models.deployments import Deployment, DeploymentStatus
 from app.schemas.project import ProjectCreateRequest
 
 
+def create_deployment(project_id: uuid.UUID, db: Session):
+    new_deployment = Deployment(
+        project_id=project_id, status=DeploymentStatus.QUEUED
+    )
+    db.add(new_deployment)
+    db.commit()
+    db.refresh(new_deployment)
+
+    return {
+        "id": new_deployment.id,
+        "status": DeploymentStatus.QUEUED.value
+    }
+
+
 def create_project_and_deploy(
         payload: ProjectCreateRequest, user_id: str, db: Session, r: redis.Redis
 ) -> dict:
@@ -31,32 +45,27 @@ def create_project_and_deploy(
 
     db.flush()
 
-    new_deployment = Deployment(
-        project_id=new_project.id, status=DeploymentStatus.QUEUED
-    )
-    db.add(new_deployment)
-    db.commit()
-    db.refresh(new_deployment)
+    deployment = create_deployment(new_project.id, db)
 
     dep_payload = {
-        "id": str(new_deployment.id),
+        "id": str(deployment['id']),
         "project_id": str(new_project.id),
         "name": new_project.name,
         "repo_url": new_project.repo_url,
         "port": str(new_project.internal_port),
-        "status": DeploymentStatus.QUEUED.value,
+        "status": deployment['status'],
     }
 
     # r.hset(f"minipass:deploy:{dep_payload['id']}", mapping=dep_payload)
     r.lpush(f"minipaas:build_queue", json.dumps(dep_payload))
 
     return {
-        "id": str(new_deployment.id),
+        "id": str(deployment['id']),
         "project_id": str(new_project.id),
         "name": new_project.name,
         "repo_url": new_project.repo_url,
         "port": new_project.internal_port,
-        "status": DeploymentStatus.QUEUED.value,
+        "status": deployment['status'],
     }
 
 

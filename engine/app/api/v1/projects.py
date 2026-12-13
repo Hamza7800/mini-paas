@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.user import User
 from app.api.deps import get_current_user, get_db, get_redis
 from app.schemas.common import ApiResponse
+from app.schemas.deployment import NewDeploy
 from app.schemas.project import ProjectCreateRequest, ProjectCreateResponse, ProjectData, ProjectSchema, ProjectDeps
 from app.services import deployer
 
@@ -68,4 +69,15 @@ def list_project_deployments(project_id: uuid.UUID, current_user: User = Depends
         "success": True,
         "message": "Deployments fetched successfully",
         "data": dep_list,
+    }
+
+
+@router.post("/{project_id}/new-deployment", response_model=ApiResponse[NewDeploy])
+def project_new_deployment(project_id: uuid.UUID, current_user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db)):
+    deployment = deployer.create_deployment(project_id, db)
+    return {
+        "success": True,
+        "message": "New Deployment Created",
+        "data": deployment,
     }

@@ -46,22 +46,22 @@ RUN if [ -f package-lock.json ]; then \\
     fi
 """
 
-        docker_file.write_text(
-            f"""
+    docker_file.write_text(
+        f"""
 FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 RUN if [ -f package-lock.json ]; then \\
-        npm ci --no-audit --no-fund; \\
+      npm ci --no-audit --no-fund; \\
     elif [ -f yarn.lock ]; then \\
-        corepack enable yarn && yarn install --frozen-lockfile --production=false; \\
+      corepack enable yarn && yarn install --frozen-lockfile --production=false; \\
     elif [ -f pnpm-lock.yaml ]; then \\
       corepack enable pnpm && pnpm install --frozen-lockfile; \\
     else \\
-        echo "No lockfile found." && exit 1; \\
+      echo "No lockfile found." && exit 1; \\
     fi
-
-FROM node:{node_version} AS builder
+    
+FROM node:{node_version} as builder
 WORKDIR /app
 COPY --from=dependencies /app ./
 COPY . .
@@ -77,8 +77,8 @@ EXPOSE {port}
 
 CMD ["sh", "-c", "if [ -f pnpm-lock.yaml ]; then corepack enable pnpm && pnpm start; elif [ -f yarn.lock ]; then corepack enable yarn && yarn start; else npm start; fi"]
 """.strip(),
-            encoding="utf-8"
-        )
+        encoding="utf-8"
+    )
 
     docker_file_created = docker_file.exists()
     if docker_file_created:

@@ -41,7 +41,6 @@ while True:
         # redis_client.hset(
         #     f"minipaas:deploy:{deployment_id}", mapping={"status": "cloning"}
         # )
-        # TODO NEED TO ADD REPO URL IN HERE
         build_dir, stack, repo_name = docker_engine.clone_repo(job["repo_url"], deployment_id)
 
         update_deployment(

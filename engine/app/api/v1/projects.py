@@ -73,9 +73,11 @@ def list_project_deployments(project_id: uuid.UUID, current_user: User = Depends
 
 
 @router.post("/{project_id}/new-deployment", response_model=ApiResponse[NewDeploy])
-def project_new_deployment(project_id: uuid.UUID, current_user: User = Depends(get_current_user),
-                           db: Session = Depends(get_db)):
-    deployment = deployer.create_deployment(project_id, db)
+def project_new_deployment(project_id: uuid.UUID,
+                           current_user: User = Depends(get_current_user),
+                           db: Session = Depends(get_db),
+                           r: redis.Redis = Depends(get_redis)):
+    deployment = deployer.create_deployment(project_id, db, r)
     return {
         "success": True,
         "message": "New Deployment Created",

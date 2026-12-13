@@ -30,6 +30,7 @@ def get_containers(docker_client: docker.DockerClient = Depends(get_docker)):
 #     return container
 
 
+# TODO: NEED TO UPDATE STATUS ON CONTAINER UPDATES SUCH AS STOP DELETE AND RESTART
 def get_managed_container(
     container_id: str, docker_client: docker.DockerClient = Depends(get_docker)
 ) -> Container:

@@ -1,13 +1,13 @@
 import json
 import uuid
+
 import docker
 import redis
 
 from pathlib import Path
 from datetime import datetime, timezone
 
-from docker.errors import NotFound, DockerException
-from docker.models.containers import Container
+from docker.errors import NotFound
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -177,10 +177,24 @@ def update_deployment(
     return deployment
 
 
-def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None):
-    client = docker.from_env()
+def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerClient, port: int | None, on_log=None):
+    # client = docker_client
     image_tag = f"minipaas-img-{repo_name.lower()}:latest"
-    logs = client.api.build(path=str(build_dir), tag=image_tag, rm=True, decode=True)
+    logs = docker_client.api.build(
+        path=str(build_dir),
+        tag=image_tag,
+        rm=True,
+        forcerm=True,
+        decode=True,
+        pull=True,
+        timeout=300,
+        container_limits={
+            "memory": 1024 * 1024 * 1024,
+            "memswap": 1024 * 1024 * 1024,
+            "cpuperiod": 100000,
+            "cpuquota": 100000
+        }
+    )
     for chunk in logs:
         if "stream" in chunk:
             if on_log:
@@ -192,13 +206,38 @@ def build_and_run(build_dir: Path, repo_name: str, port: int | None, on_log=None
             raise RuntimeError(chunk["error"])
     container_name = f"minipaas-app-{repo_name}"
     try:
-        old = client.containers.get(container_name)
+        old = docker_client.containers.get(container_name)
         old.remove(force=True)
     except NotFound:
         pass
-    container = client.containers.run(
-        image_tag, name=container_name, detach=True, ports={f"{port}/tcp": None}
+    container = docker_client.containers.run(
+        image_tag,
+        name=container_name,
+        detach=True,
+        runtime="runsc",
+
+        ports={f"{port}/tcp": None},
+        # Resource Control
+        mem_limit="512m",
+        memswap_limit="512m",
+        nano_cpus=500_000_000,
+        pids_limit=100,
+
+        # Security Control
+        cap_drop=["ALL"],
+        security_opt=["no-new-privileges:true"],
+        privileged=False,
+
+        # # Filesystem
+        # read_only=True,
+        # tmpfs={
+        #     "/tmp": "rw,noexec,nosuid,size=64m"
+        # },
+
+        # Process management
+        # init=True,
     )
+
     container.reload()
     host_port = container.ports[f"{port}/tcp"][0]["HostPort"]
     print(f"App live at http://localhost:{host_port}")

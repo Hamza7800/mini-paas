@@ -47,6 +47,9 @@ class Deployment(Base):
         default=DeploymentStatus.QUEUED,
         nullable=True,
     )
+    image_tag: Mapped[str | None] = mapped_column("image_tag", String, nullable=True)
+    image_digest: Mapped[str | None] = mapped_column("image_digest", String, nullable=True)
+    git_commit: Mapped[str | None] = mapped_column("git_commit", String, nullable=True)
     container_name: Mapped[str | None] = mapped_column(
         "container_name",
         String,

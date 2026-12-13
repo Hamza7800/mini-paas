@@ -30,6 +30,7 @@ class Project(Base):
     internal_port: Mapped[int] = mapped_column(
         "internal_port", Integer, nullable=False, default=3000
     )
+    active_deployment_id: Mapped[str | None] = mapped_column("active_deployment_id", String, nullable=True)
     subdomain: Mapped[str | None] = mapped_column(
         "subdomain",
         String,

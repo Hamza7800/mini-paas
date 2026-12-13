@@ -1,6 +1,6 @@
 import json
 
-from app.api.deps import get_redis
+from app.api.deps import get_redis, get_docker
 from app.clients import docker_engine
 from app.services.deployer import build_and_run, update_deployment
 from app.models.deployments import Deployment, DeploymentStatus
@@ -10,6 +10,7 @@ print("Worker Started")
 # NEED TO FIX LOST OF BUGS SPECIALLY WITH KEYS
 # ALSO lets come back to logs later
 redis_client = get_redis()
+docker_client = get_docker()
 while True:
     result = redis_client.brpop(
         "minipaas:build_queue",
@@ -41,7 +42,7 @@ while True:
         #     f"minipaas:deploy:{deployment_id}", mapping={"status": "cloning"}
         # )
 
-        build_dir, stack, repo_name = docker_engine.clone_repo(job["repo_url"])
+        build_dir, stack, repo_name = docker_engine.clone_repo(job["repo_url"], deployment_id)
 
         update_deployment(
             deployment_id=deployment_id,
@@ -70,7 +71,7 @@ while True:
 
 
         container = build_and_run(
-            build_dir, f"{repo_name}-{deployment_id[:8]}", job["port"], push_log
+            build_dir, f"{repo_name}-{deployment_id[:8]}", docker_client, job["port"], push_log,
         )
 
         print(container)
@@ -93,6 +94,8 @@ while True:
         #     f"minipaas:deploy:{deployment_id}",
         #     mapping={"status": "running", "container": json.dumps(container)},
         # )
+        docker_client.images.prune(filters={"dangling": True})
+        docker_client.api.prune_builds(filters={"until": "24h"})
 
     except Exception as error:
         # redis_client.hset(

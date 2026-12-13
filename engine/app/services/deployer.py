@@ -213,10 +213,10 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
         forcerm=True,
         decode=True,
         pull=True,
-        timeout=300,
+        timeout=600,
         container_limits={
-            "memory": 1024 * 1024 * 1024,
-            "memswap": 1024 * 1024 * 1024,
+            "memory": 2 * 1024 * 1024 * 1024,
+            "memswap": 2 * 1024 * 1024 * 1024,
             "cpushares": 512,
             # "cpuperiod": 100000,
             # "cpuquota": 100000

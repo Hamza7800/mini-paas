@@ -26,17 +26,32 @@ def node_dockerfile(build_dir: Path):
     print(build_dir)
     pkg = json.loads((build_dir / 'package.json').read_text())
     scripts = dict(pkg.get("scripts", {}))
-    # is_build_start = [k for k, v in scripts.items() if k == "build" or k == "start"]
-    # print(is_build_start)
+    has_build = "build" in scripts
+
     node_version = "24.13.0-slim"
     docker_file = build_dir / "Dockerfile"
     port = 3000
+
+    build_step = ""
+    if has_build:
+        build_step = """
+RUN if [ -f package-lock.json ]; then \\
+      npm run build; \\
+    elif [ -f yarn.lock ]; then \\
+      corepack enable yarn && yarn build; \\
+    elif [ -f pnpm-lock.yaml ]; then \\
+      corepack enable pnpm && pnpm build; \\
+    else \\
+      echo "No lockfile found." && exit 1; \\
+    fi
+"""
+
     docker_file.write_text(
         f"""
 FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
-RUN if [ -f package.json ]; then \\
+RUN if [ -f package-lock.json ]; then \\
       npm ci --no-audit --no-fund; \\
     elif [ -f yarn.lock ]; then \\
       corepack enable yarn && yarn install --frozen-lockfile --production=false; \\
@@ -52,15 +67,7 @@ COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
 
 ENV NODE_ENV=production
-RUN if [ -f package-lock.json ]; then \\
-      npm run build; \\
-    elif [ -f yarn.lock ]; then \\
-      corepack enable yarn && yarn build; \\
-    elif [ -f pnpm-lock.yaml ]; then \\
-      corepack enable pnpm && pnpm build; \\
-    else \\
-      echo "No lockfile found." && exit 1; \\
-    fi
+{build_step}
 
 FROM node:{node_version} AS runner
 WORKDIR /app

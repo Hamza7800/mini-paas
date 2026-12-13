@@ -125,7 +125,8 @@ export default function ProjectDetails() {
                 <Button isPending={newDep.isPending} size="sm" onClick={() => {
                     newDep.mutate({
                         projectId: id,
-                        repoUrl: "https://github.com/Alirazahaider/freelance-rate-calculator.git"
+                        //TODO NEED TO CHANGE THIS
+                        repoUrl: "https://github.com/Hamza7800/mini-paas-pnpm-test.git"
                     }, {
                         onSuccess: (data) => {
                             router.push(`/dashboard/projects/deployments/${data.id}`)

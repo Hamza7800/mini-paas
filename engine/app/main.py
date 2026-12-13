@@ -29,7 +29,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         },
     )
 
- 
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):
     first_error = exc.errors()[0] if exc.errors() else {}
@@ -56,7 +56,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
-app.include_router(api_router)
+app.include_router(api_router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["Health"])

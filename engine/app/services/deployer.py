@@ -1,6 +1,6 @@
 import json
 import uuid
-
+import re
 import docker
 import redis
 
@@ -177,9 +177,17 @@ def update_deployment(
     return deployment
 
 
+def sanitize_docker_name(name: str):
+    cleaned = name.strip().lower()
+    cleaned = re.sub(r"[^a-z0-9._-]+", "-", cleaned)
+    return cleaned.strip(".-") or "app"
+
+
 def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerClient, port: int | None, on_log=None):
     # client = docker_client
-    image_tag = f"minipaas-img-{repo_name.lower()}:latest"
+    cleaned_name = sanitize_docker_name(repo_name)
+    image_tag = f"minipaas-img-{cleaned_name}:latest"
+    container_name = f"minipaas-app-{cleaned_name}"
     logs = docker_client.api.build(
         path=str(build_dir),
         tag=image_tag,
@@ -204,7 +212,7 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
                 print(chunk["stream"], end="")
         elif "error" in chunk:
             raise RuntimeError(chunk["error"])
-    container_name = f"minipaas-app-{repo_name}"
+    # container_name = f"minipaas-app-{repo_name}"
     try:
         old = docker_client.containers.get(container_name)
         old.remove(force=True)

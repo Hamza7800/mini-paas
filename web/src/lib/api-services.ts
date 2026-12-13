@@ -14,7 +14,9 @@ export const projectApi = {
 
     getDeployments: (projectId: string) =>
         api.get<never, ApiResponse<DeploymentItem[]>>(`/projects/${projectId}`),
-    newDeployment: (projectId: string) => api.post(`"/${projectId}/new-deployment"`)
+    newDeployment: (projectId: string, values: {
+        repo_url: string
+    }) => api.post(`/projects/${projectId}/new-deployment`, values)
 
 };
 

@@ -144,12 +144,18 @@ export const useDeploymentDetails = (deploymentId: string) => {
 export const useNewDeployment = () => {
     const queryClient = useQueryClient();
     return useMutation({
-        mutationFn: async (projectId: string) => {
-            const res = await projectApi.newDeployment(projectId)
+        mutationFn: async ({
+                               projectId,
+                               repoUrl
+                           }: {
+            projectId: string,
+            repoUrl: string
+        }) => {
+            const res = await projectApi.newDeployment(projectId, {repo_url: repoUrl})
             return res.data
         },
         onSuccess: (_, id) => {
-            queryClient.invalidateQueries({
+            void queryClient.invalidateQueries({
                 queryKey: ["project-deployments", id],
             })
             toast("Deployment Created")

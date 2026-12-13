@@ -123,13 +123,16 @@ export default function ProjectDetails() {
 
                 {/*<Link href="/dashboard/projects/new">*/}
                 <Button isPending={newDep.isPending} size="sm" onClick={() => {
-                    newDep.mutate(id, {
+                    newDep.mutate({
+                        projectId: id,
+                        repoUrl: "https://github.com/Alirazahaider/freelance-rate-calculator.git"
+                    }, {
                         onSuccess: (data) => {
                             router.push(`/dashboard/projects/deployments/${data.id}`)
                         }
                     })
                 }}>
-                    {newDep.isPending ? <Spinner size={"sm"}/> : <Rocket className="mr-2 h-4 w-4"/>}
+                    {newDep.isPending ? <Spinner color={"warning"} size={"sm"}/> : <Rocket className="mr-2 h-4 w-4"/>}
                     {/*<Rocket className="mr-2 h-4 w-4"/>*/}
                     New Deployment
                 </Button>

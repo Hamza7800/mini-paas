@@ -217,8 +217,9 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
         container_limits={
             "memory": 1024 * 1024 * 1024,
             "memswap": 1024 * 1024 * 1024,
-            "cpuperiod": 100000,
-            "cpuquota": 100000
+            "cpushares": 512,
+            # "cpuperiod": 100000,
+            # "cpuquota": 100000
         }
     )
     for chunk in logs:

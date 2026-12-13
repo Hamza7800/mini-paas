@@ -41,7 +41,7 @@ while True:
         # redis_client.hset(
         #     f"minipaas:deploy:{deployment_id}", mapping={"status": "cloning"}
         # )
-
+        # TODO NEED TO ADD REPO URL IN HERE
         build_dir, stack, repo_name = docker_engine.clone_repo(job["repo_url"], deployment_id)
 
         update_deployment(
@@ -70,6 +70,7 @@ while True:
             # r.lpush(f"minipaas:logs:{deployment_id}", line)
 
 
+        # TODO NEED TO ADD PORT IN HERE
         container = build_and_run(
             build_dir, f"{repo_name}-{deployment_id[:8]}", docker_client, job["port"], push_log,
         )

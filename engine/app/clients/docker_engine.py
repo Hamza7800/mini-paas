@@ -127,7 +127,7 @@ def clone_repo(repo_url: str, deployment_id: str):
     print("Repo URL :->", repo_url)
     print("Repo Name:->", repo_name)
 
-    folder = Path(f"builds/{repo_name}_{deployment_id}")
+    folder = Path(f"builds/{repo_name}-{deployment_id}")
     if folder.exists():
         print(f"Folder {repo_name} already exists")
         shutil.rmtree(folder, onexc=handle_remove_error)

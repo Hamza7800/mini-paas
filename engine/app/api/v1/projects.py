@@ -79,5 +79,8 @@ def project_new_deployment(project_id: uuid.UUID, current_user: User = Depends(g
     return {
         "success": True,
         "message": "New Deployment Created",
-        "data": deployment,
+        "data": {
+            "id": str(deployment["id"]),
+            "status": str(deployment["status"]),
+        },
     }

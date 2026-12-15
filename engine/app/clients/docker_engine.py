@@ -168,7 +168,7 @@ def clone_repo(repo_url: str, deployment_id: str):
 
 def write_traefik_route(project_id: str, container_name: str, port: int):
     try:
-        file_path = Path(f"traefik/dynamic/{project_id}yml")
+        file_path = Path(f"traefik/dynamic/{project_id}.yml")
         file_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.touch(exist_ok=True)
         print(F"traefik Dir: {file_path}")
@@ -178,13 +178,13 @@ def write_traefik_route(project_id: str, container_name: str, port: int):
             f""" 
 http:
   routers: 
-    {project_id}
+    {project_id}:
       rule: "Host(`{project_id}.localhost`)"
       entryPoints:
         - web
       service: {project_id}
   services:
-    {project_id}
+    {project_id}:
       loadBalancer:
         servers:
           - url: "http://{container_name}:{port}"
@@ -193,6 +193,7 @@ http:
         print(F"Route Created")
     except FileNotFoundError as err:
         print(err)
+        pass
 
 
 def remove_traefik_route():

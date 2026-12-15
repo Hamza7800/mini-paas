@@ -52,7 +52,7 @@ services:
     ports:
       - "80:80"
     volumes:
-      - ./engine/traefik:/etc/traefik/dynamic:ro
+      - /home/hamza/web-dev/mini-paas/engine/traefik/dynamic:/etc/traefik/dynamic
     networks:
       - minipaas-edge
 

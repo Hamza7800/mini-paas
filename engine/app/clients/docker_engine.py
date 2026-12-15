@@ -32,35 +32,34 @@ def node_dockerfile(build_dir: Path):
     docker_file = build_dir / "Dockerfile"
     port = 3000
 
-    if (build_dir / "pnpm-lock.yaml").exists():
-        pm_spec = pkg.get("packageManager", "pnpm@latest")
-        pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
+    # if (build_dir / "pnpm-lock.yaml").exists():
+    #     pm_spec = pkg.get("packageManager", "pnpm@latest")
+    #     pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
+    #
+    #     setup_pm = (
+    #         f"RUN npm install -g {pnpm_pkg} && "
+    #         "if [ -f /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm ]; then "
+    #         "ln -sf /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm /usr/local/bin/pnpm; "
+    #         "elif [ -f /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs ]; then "
+    #         "sed -i 's/\\r$//' /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs; "
+    #         "fi"
+    #     )
+    #     install_cmd = "ENV npm_config_node_linker=hoisted\nRUN pnpm install --frozen-lockfile"
+    #     build_cmd = "RUN pnpm run build" if has_build else ""
+    #     start_cmd = 'CMD ["npm", "start"]'
 
-        setup_pm = (
-            f"RUN npm install -g {pnpm_pkg} && "
-            "if [ -f /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm ]; then "
-            "ln -sf /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm /usr/local/bin/pnpm; "
-            "elif [ -f /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs ]; then "
-            "sed -i 's/\\r$//' /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs; "
-            "fi"
-        )
-        install_cmd = "ENV npm_config_node_linker=hoisted\nRUN pnpm install --frozen-lockfile"
-        build_cmd = "RUN pnpm run build" if has_build else ""
-        start_cmd = 'CMD ["npm", "start"]'
-
-
-    elif (build_dir / "yarn.lock").exists():
-        setup_pm = "RUN npm install -g yarn"
-        install_cmd = "RUN yarn install --frozen-lockfile --production=false"
-        build_cmd = "RUN yarn build" if has_build else ""
-        start_cmd = 'CMD ["yarn", "start"]'
-    elif (build_dir / "package-lock.json").exists():
-        setup_pm = ""
-        install_cmd = "RUN npm ci --no-audit --no-fund"
-        build_cmd = "RUN npm run build" if has_build else ""
-        start_cmd = 'CMD ["npm", "start"]'
-    else:
-        raise ValueError("No lockfile found (package-lock.json, yarn.lock, or pnpm-lock.yaml)")
+    # elif (build_dir / "yarn.lock").exists():
+    #     setup_pm = "RUN npm install -g yarn"
+    #     install_cmd = "RUN yarn install --frozen-lockfile --production=false"
+    #     build_cmd = "RUN yarn build" if has_build else ""
+    #     start_cmd = 'CMD ["yarn", "start"]'
+    # elif (build_dir / "package-lock.json").exists():
+    setup_pm = ""
+    install_cmd = "RUN npm ci --no-audit --no-fund"
+    build_cmd = "RUN npm run build" if has_build else ""
+    start_cmd = 'CMD ["npm", "start"]'
+    # else:
+    #     raise ValueError("No lockfile found (package-lock.json, yarn.lock, or pnpm-lock.yaml)")
 
     docker_file.write_text(
         f"""

@@ -75,7 +75,7 @@ ENV NODE_ENV=production
 COPY --from=builder /app .
 EXPOSE {port}
 
-CMD ["npm","start"]
+CMD ["sh", "-c", "npm start"]
 """.strip(),
         encoding="utf-8"
     )

@@ -36,8 +36,15 @@ def node_dockerfile(build_dir: Path):
         pm_spec = pkg.get("packageManager", "pnpm@latest")
         pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
 
-        setup_pm = f"RUN npm install -g {pnpm_pkg}"
-        install_cmd = "RUN pnpm install --frozen-lockfile"
+        setup_pm = (
+            f"RUN npm install -g {pnpm_pkg} && "
+            "if [ -f /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm ]; then "
+            "ln -sf /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm /usr/local/bin/pnpm; "
+            "elif [ -f /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs ]; then "
+            "sed -i 's/\\r$//' /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs; "
+            "fi"
+        )
+        install_cmd = "ENV npm_config_node_linker=hoisted\nRUN pnpm install --frozen-lockfile"
         build_cmd = "RUN pnpm run build" if has_build else ""
         start_cmd = 'CMD ["npm", "start"]'
 

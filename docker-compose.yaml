@@ -12,6 +12,8 @@ services:
       - "5444:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    networks:
+      - minipaas-control
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U minipaas -d minipaas" ]
       interval: 5s
@@ -28,12 +30,40 @@ services:
       - "6379:6379"
     volumes:
       - redisdata:/data
+    networks:
+      - minipaas-control
     healthcheck:
       test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  traefik:
+    image: traefik:v3.8
+    container_name: minipaas-traefik
+    restart: unless-stopped
+    runtime: runc
+    command:
+      - "--log.level=INFO"
+      - "--entrypoints.web.address=:80"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.file.watch=true"
+      - "--api.insecure=true"
+    ports:
+      - "80:80"
+    volumes:
+      - ./engine/traefik:/etc/traefik/dynamic:ro
+    networks:
+      - minipaas-edge
+
 volumes:
   pgdata:
   redisdata:
+
+networks:
+  minipaas-control:
+    name: minipaas-control
+    driver: bridge
+  minipaas-edge:
+    name: minipaas-edge
+    driver: bridge

@@ -36,14 +36,14 @@ def node_dockerfile(build_dir: Path):
         pm_spec = pkg.get("packageManager", "pnpm@latest")
         pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
 
-        setup_pm = f"RUN corepack enable --install-directory /usr/local/bin && corepack prepare {pnpm_pkg} --activate"
-        install_cmd = "RUN pnpm install --frozen-lockfile --config.node-linker=hoisted"
+        setup_pm = f"RUN npm install -g {pnpm_pkg}"
+        install_cmd = "RUN pnpm install --frozen-lockfile"
         build_cmd = "RUN pnpm run build" if has_build else ""
-        start_cmd = 'CMD ["pnpm", "start"]'
+        start_cmd = 'CMD ["npm", "start"]'
 
 
     elif (build_dir / "yarn.lock").exists():
-        setup_pm = "RUN corepack enable yarn && corepack install"
+        setup_pm = "RUN npm install -g yarn"
         install_cmd = "RUN yarn install --frozen-lockfile --production=false"
         build_cmd = "RUN yarn build" if has_build else ""
         start_cmd = 'CMD ["yarn", "start"]'
@@ -60,15 +60,15 @@ def node_dockerfile(build_dir: Path):
 FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
+ENV npm_config_node_linker=hoisted
 {setup_pm}
 {install_cmd}
     
-FROM node:{node_version} as builder
+FROM node:{node_version} AS builder
 WORKDIR /app
 {setup_pm}
-COPY --from=dependencies /app ./
+COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
-ENV NODE_ENV=production
 {build_cmd}
 
 FROM node:{node_version} AS runner

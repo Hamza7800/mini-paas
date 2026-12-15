@@ -36,10 +36,11 @@ def node_dockerfile(build_dir: Path):
         pm_spec = pkg.get("packageManager", "pnpm@latest")
         pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
 
-        setup_pm = f"RUN npm install -g {pnpm_pkg}"
+        setup_pm = f"RUN corepack enable --install-directory /usr/local/bin && corepack prepare {pnpm_pkg} --activate"
         install_cmd = "RUN pnpm install --frozen-lockfile --config.node-linker=hoisted"
         build_cmd = "RUN pnpm run build" if has_build else ""
         start_cmd = 'CMD ["pnpm", "start"]'
+
 
     elif (build_dir / "yarn.lock").exists():
         setup_pm = "RUN corepack enable yarn && corepack install"

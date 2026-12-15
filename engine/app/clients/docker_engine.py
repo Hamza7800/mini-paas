@@ -54,37 +54,56 @@ def node_dockerfile(build_dir: Path):
     #     build_cmd = "RUN yarn build" if has_build else ""
     #     start_cmd = 'CMD ["yarn", "start"]'
     # elif (build_dir / "package-lock.json").exists():
-    setup_pm = ""
-    install_cmd = "RUN npm ci --no-audit --no-fund"
-    build_cmd = "RUN npm run build" if has_build else ""
-    start_cmd = 'CMD ["npm", "start"]'
+    # setup_pm = ""
+    # install_cmd = "RUN npm ci --no-audit --no-fund"
+    # build_cmd = "RUN npm run build" if has_build else ""
+    # start_cmd = 'CMD ["npm", "start"]'
     # else:
     #     raise ValueError("No lockfile found (package-lock.json, yarn.lock, or pnpm-lock.yaml)")
 
+    #     docker_file.write_text(
+    #         f"""
+    # FROM node:{node_version} AS dependencies
+    # WORKDIR /app
+    # COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
+    # {setup_pm}
+    # {install_cmd}
+    #
+    # FROM node:{node_version} AS builder
+    # WORKDIR /app
+    # {setup_pm}
+    # COPY --from=dependencies /app ./
+    # COPY . .
+    # {build_cmd}
+    #
+    # FROM node:{node_version} AS runner
+    # WORKDIR /app
+    # ENV NODE_ENV=production
+    # COPY --from=builder /app ./
+    # EXPOSE {port}
+    #
+    # {start_cmd}
+    # """.strip() + "\n",
+    #         encoding="utf-8"
+    #     )
+    has_npm_lock = (build_dir / "package-lock.json").exists()
+    install_cmd = "RUN npm ci --no-audit --no-fund" if has_npm_lock else "RUN npm install --no-audit --no-fund"
+    build_cmd = "RUN npm run build" if has_build else ""
+
     docker_file.write_text(
         f"""
-FROM node:{node_version} AS dependencies
+FROM node:{node_version}
 WORKDIR /app
-COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
-ENV npm_config_node_linker=hoisted
-{setup_pm}
+COPY package*.json ./
 {install_cmd}
-    
-FROM node:{node_version} AS builder
-WORKDIR /app
-{setup_pm}
-COPY --from=dependencies /app ./
 COPY . .
 {build_cmd}
-
-FROM node:{node_version} AS runner
-WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=builder /app ./
+ENV PORT={port}
+ENV HOST=0.0.0.0
 EXPOSE {port}
-
-{start_cmd}
-""".strip() + "\n",
+CMD ["npm", "start"]
+    """.strip() + "\n",
         encoding="utf-8"
     )
 

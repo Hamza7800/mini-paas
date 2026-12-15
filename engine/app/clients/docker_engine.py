@@ -72,6 +72,7 @@ ENV NODE_ENV=production
 FROM node:{node_version} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ENV npm_config_dev_engines=ignore
 COPY --from=builder /app .
 EXPOSE {port}
 

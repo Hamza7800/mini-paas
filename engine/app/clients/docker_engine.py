@@ -51,6 +51,8 @@ RUN if [ -f package-lock.json ]; then \\
 FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
+RUN node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json')); delete p.packageManager; delete p.devEngines; fs.writeFileSync('package.json', JSON.stringify(p, null, 2));"
+
 RUN if [ -f package-lock.json ]; then \\
       npm ci --no-audit --no-fund; \\
     elif [ -f yarn.lock ]; then \\
@@ -76,7 +78,7 @@ ENV npm_config_dev_engines=ignore
 COPY --from=builder /app .
 EXPOSE {port}
 
-CMD ["sh", "-c", "npm start"]
+CMD ["npm", "start"]
 """.strip(),
         encoding="utf-8"
     )

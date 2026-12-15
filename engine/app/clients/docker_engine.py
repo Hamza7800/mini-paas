@@ -164,3 +164,32 @@ def clone_repo(repo_url: str, deployment_id: str):
     except subprocess.TimeoutExpired:
         print("Command Timeout")
         raise GitCloneError("Git clone timed out after 60 seconds.")
+
+
+def write_traefik_route(project_id: str, container_name: str, port: int):
+    folder = Path("traefik/dynamic")
+    traefik_dir = folder.resolve()
+    print(F"traefik Dir: {traefik_dir}")
+    # TODO will add route file first to a temp folder and then swap it with the real file
+    traefik_route_file = traefik_dir / f"{project_id}.yml"
+    traefik_route_file.write_text(
+        f"""
+http:
+  routers:
+    {project_id}
+      rule: "Host(`{project_id}.localhost`)"
+      entryPoints:
+        - web
+      service: {project_id}
+  services:
+    {project_id}
+      loadBalancer:
+        servers:
+          - url: "http://{container_name}:{port}"
+        """
+    )
+    print(F"Route Created")
+
+
+def remove_traefik_route():
+    pass

@@ -71,7 +71,13 @@ while True:
 
         # TODO NEED TO ADD PORT IN HERE
         container = build_and_run(
-            build_dir, f"{repo_name}-{deployment_id[:8]}", docker_client, job["port"], push_log,
+            build_dir=build_dir,
+            repo_name=f"{repo_name}-{deployment_id[:8]}",
+            deployment_id=deployment_id,
+            project_id=job["project_id"],
+            docker_client=docker_client,
+            port=job["port"],
+            on_log=push_log,
         )
 
         print(container)
@@ -88,6 +94,12 @@ while True:
             redis_client,
             deployment_id,
             DeploymentStatus.RUNNING,
+        )
+
+        docker_engine.write_traefik_route(
+            project_id=job["project_id"],
+            container_name=container["container_name"],
+            port=int(container["host_port"])
         )
 
         # redis_client.hset(

@@ -201,11 +201,14 @@ def sanitize_docker_name(name: str):
     return cleaned.strip(".-") or "app"
 
 
-def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerClient, port: int | None, on_log=None):
-    # client = docker_client
+def build_and_run(build_dir: Path, repo_name: str, deployment_id: str, project_id: str,
+                  docker_client: docker.DockerClient, port: int | None, on_log=None):
+    deployment_short_id = deployment_id.replace("-", "")[:12]
     cleaned_name = sanitize_docker_name(repo_name)
-    image_tag = f"minipaas-img-{cleaned_name}:latest"
-    container_name = f"minipaas-app-{cleaned_name}"
+    image_tag = f"minipaas-img-{cleaned_name}:{deployment_short_id}"
+    container_name = f"minipaas-app-{cleaned_name}-{deployment_short_id}"
+    network_name = f"minipaas-deploy-{deployment_short_id}"
+
     logs = docker_client.api.build(
         path=str(build_dir),
         tag=image_tag,
@@ -233,18 +236,29 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
         elif "error" in chunk:
             raise RuntimeError(chunk["error"])
     # container_name = f"minipaas-app-{repo_name}"
+    # try:
+    #     old = docker_client.containers.get(container_name)
+    #     old.remove(force=True)
+    # except NotFound:
+    #     pass
+
     try:
-        old = docker_client.containers.get(container_name)
-        old.remove(force=True)
+        network = docker_client.networks.get(network_name)
     except NotFound:
-        pass
+        network = docker_client.networks.create(
+            name=network_name,
+            driver="bridge",
+        )
+
     container = docker_client.containers.run(
         image_tag,
         name=container_name,
         detach=True,
         runtime="runsc",
 
-        ports={f"{port}/tcp": None},
+        network=network_name,
+
+        # ports={f"{port}/tcp": None},
         # Resource Control
         mem_limit="512m",
         memswap_limit="512m",
@@ -264,18 +278,28 @@ def build_and_run(build_dir: Path, repo_name: str, docker_client: docker.DockerC
 
         # Process management
         # init=True,
+        labels={
+            "io.minipaas.project_id": project_id,
+            "io.minipaas.deployment_id": deployment_id,
+        }
     )
 
+    traefik = docker_client.containers.get("minipaas-traefik")
+    traefik.reload()
+
+    if network_name not in traefik.attrs["NetworkSettings"]["Networks"]:
+        network.connect(traefik)
+
     container.reload()
-    host_port = container.ports[f"{port}/tcp"][0]["HostPort"]
-    print(f"App live at http://localhost:{host_port}")
+    # host_port = container.ports[f"3000/tcp"][0]["HostPort"]
+    # print(f"App live at http://localhost:{host_port}")
     return {
         "container_name": container_name,
         "image_tag": image_tag,
-        "host_port": host_port,
+        "host_port": port,
         "container_id": container.short_id,
         "status": container.status,
-        "url": f"http://localhost:{host_port}",
+        "url": f"http://{container_name}:{port}",
     }
 
 # def parse_args():

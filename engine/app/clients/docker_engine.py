@@ -33,11 +33,14 @@ def node_dockerfile(build_dir: Path):
     port = 3000
 
     if (build_dir / "pnpm-lock.yaml").exists():
-        setup_pm = "RUN corepack enable pnpm && corepack install"
-        # node-linker=hoisted creates a flat node_modules without broken symlinks
+        pm_spec = pkg.get("packageManager", "pnpm@latest")
+        pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
+
+        setup_pm = f"RUN npm install -g {pnpm_pkg}"
         install_cmd = "RUN pnpm install --frozen-lockfile --config.node-linker=hoisted"
         build_cmd = "RUN pnpm run build" if has_build else ""
         start_cmd = 'CMD ["pnpm", "start"]'
+
     elif (build_dir / "yarn.lock").exists():
         setup_pm = "RUN corepack enable yarn && corepack install"
         install_cmd = "RUN yarn install --frozen-lockfile --production=false"

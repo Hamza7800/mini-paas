@@ -73,7 +73,7 @@ ENV npm_config_node_linker=hoisted
 FROM node:{node_version} AS builder
 WORKDIR /app
 {setup_pm}
-COPY --from=dependencies /app/node_modules ./node_modules
+COPY --from=dependencies /app ./
 COPY . .
 {build_cmd}
 

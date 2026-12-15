@@ -75,7 +75,7 @@ ENV NODE_ENV=production
 COPY --from=builder /app .
 EXPOSE {port}
 
-CMD ["sh", "-c", "if [ -f pnpm-lock.yaml ]; then corepack enable pnpm && pnpm start; elif [ -f yarn.lock ]; then corepack enable yarn && yarn start; else npm start; fi"]
+CMD ["npm","start"]
 """.strip(),
         encoding="utf-8"
     )

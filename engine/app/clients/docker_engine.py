@@ -32,52 +32,49 @@ def node_dockerfile(build_dir: Path):
     docker_file = build_dir / "Dockerfile"
     port = 3000
 
-    build_step = ""
-    if has_build:
-        build_step = """
-RUN if [ -f package-lock.json ]; then \\
-      npm run build; \\
-    elif [ -f yarn.lock ]; then \\
-      corepack enable yarn && yarn build; \\
-    elif [ -f pnpm-lock.yaml ]; then \\
-      corepack enable pnpm && pnpm build; \\
-    else \\
-      echo "No lockfile found." && exit 1; \\
-    fi
-"""
+    if (build_dir / "pnpm-lock.yaml").exists():
+        setup_pm = "RUN corepack enable pnpm && corepack install"
+        # node-linker=hoisted creates a flat node_modules without broken symlinks
+        install_cmd = "RUN pnpm install --frozen-lockfile --config.node-linker=hoisted"
+        build_cmd = "RUN pnpm run build" if has_build else ""
+        start_cmd = 'CMD ["pnpm", "start"]'
+    elif (build_dir / "yarn.lock").exists():
+        setup_pm = "RUN corepack enable yarn && corepack install"
+        install_cmd = "RUN yarn install --frozen-lockfile --production=false"
+        build_cmd = "RUN yarn build" if has_build else ""
+        start_cmd = 'CMD ["yarn", "start"]'
+    elif (build_dir / "package-lock.json").exists():
+        setup_pm = ""
+        install_cmd = "RUN npm ci --no-audit --no-fund"
+        build_cmd = "RUN npm run build" if has_build else ""
+        start_cmd = 'CMD ["npm", "start"]'
+    else:
+        raise ValueError("No lockfile found (package-lock.json, yarn.lock, or pnpm-lock.yaml)")
 
     docker_file.write_text(
         f"""
 FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
-
-RUN if [ -f package-lock.json ]; then \\
-      npm ci --no-audit --no-fund; \\
-    elif [ -f yarn.lock ]; then \\
-      corepack enable yarn && yarn install --frozen-lockfile --production=false; \\
-    elif [ -f pnpm-lock.yaml ]; then \\
-      corepack enable pnpm && pnpm install --frozen-lockfile; \\
-    else \\
-      echo "No lockfile found." && exit 1; \\
-    fi
+{setup_pm}
+{install_cmd}
     
 FROM node:{node_version} as builder
 WORKDIR /app
+{setup_pm}
 COPY --from=dependencies /app ./
 COPY . .
-
 ENV NODE_ENV=production
-{build_step}
+{build_cmd}
 
 FROM node:{node_version} AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=builder /app .
+COPY --from=builder /app ./
 EXPOSE {port}
 
-CMD ["npm", "start"]
-""".strip(),
+{start_cmd}
+""".strip() + "\n",
         encoding="utf-8"
     )
 

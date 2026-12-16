@@ -70,7 +70,6 @@ while True:
             # r.lpush(f"minipaas:logs:{deployment_id}", line)
 
 
-        # TODO NEED TO ADD PORT IN HERE
         container = build_and_run(
             build_dir=build_dir,
             repo_name=f"{repo_name}-{deployment_id[:8]}",
@@ -107,6 +106,12 @@ while True:
             subdomain=f"{project_id}.localhost:80",
             active_deployment_id=deployment_id,
             project_id=project_id,
+        )
+
+        docker_engine.retire_old_deployments(
+            docker_client=docker_client,
+            project_id=project_id,
+            active_deployment_id=deployment_id
         )
 
         # redis_client.hset(

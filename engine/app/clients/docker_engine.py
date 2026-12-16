@@ -92,20 +92,39 @@ def node_dockerfile(build_dir: Path):
 
     docker_file.write_text(
         f"""
-FROM node:{node_version}
+FROM node:{node_version} AS dependencies
 WORKDIR /app
-COPY package*.json ./
+COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 {install_cmd}
-COPY . .
-{build_cmd}
-ENV NODE_ENV=production
-ENV PORT={port}
-ENV HOST=0.0.0.0
+
+FROM node:{node_version} AS runner
+WORKDIR /app
+
+COPY --from=dependencies --chown=node:node /app ./
+USER node
+
 EXPOSE {port}
-CMD ["npm", "start"]
-    """.strip() + "\n",
-        encoding="utf-8"
+CMD ["npm","start"]
+
+"""
     )
+
+    #     docker_file.write_text(
+    #         f"""
+    # FROM node:{node_version}
+    # WORKDIR /app
+    # COPY package*.json ./
+    # {install_cmd}
+    # COPY . .
+    # {build_cmd}
+    # ENV NODE_ENV=production
+    # ENV PORT={port}
+    # ENV HOST=0.0.0.0
+    # EXPOSE {port}
+    # CMD ["npm", "start"]
+    #     """.strip() + "\n",
+    #         encoding="utf-8"
+    #     )
 
     docker_file_created = docker_file.exists()
     if docker_file_created:

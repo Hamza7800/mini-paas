@@ -285,7 +285,7 @@ def retire_old_deployments(
     )
     traefik_container = docker_client.containers.get("minipaas-traefik")
     for old_container in running:
-        if old_container.id == active_container_id:
+        if old_container.id == active_container_id or old_container.short_id == active_container_id:
             continue
 
         old_networks = list(

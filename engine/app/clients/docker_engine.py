@@ -28,7 +28,7 @@ def node_dockerfile(build_dir: Path):
     scripts = dict(pkg.get("scripts", {}))
     has_build = "build" in scripts
 
-    node_version = "24.13.0-slim"
+    node_version = "26-alpine"
     docker_file = build_dir / "Dockerfile"
     port = 3000
 
@@ -92,21 +92,21 @@ def node_dockerfile(build_dir: Path):
 
     docker_file.write_text(
         f"""
-FROM node:{node_version} AS dependencies
+FROM node:26-alpine AS dependencies
 WORKDIR /app
-COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
-{install_cmd}
-COPY ./ ./
+COPY package.json yarn.lock* package-lock.json* pnpn-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 
-FROM node:{node_version} AS runner
+RUN npm ci --no-audit --no-fund
+
+COPY . .
+
+FROM node:26-alpine AS runner
 WORKDIR /app
-ENV NODE_ENV=production
-COPY --from=dependencies --chown=node:node /app ./
+COPY --from=dependencies --chown=node:node /app .
 USER node
 
-EXPOSE {port}
+EXPOSE 3000
 CMD ["npm","start"]
-
 """.strip() + "\n",
         encoding="utf-8"
     )

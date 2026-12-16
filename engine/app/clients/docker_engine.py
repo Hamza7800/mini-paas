@@ -96,17 +96,19 @@ FROM node:{node_version} AS dependencies
 WORKDIR /app
 COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 {install_cmd}
+COPY ./ ./
 
 FROM node:{node_version} AS runner
 WORKDIR /app
-
+ENV NODE_ENV=production
 COPY --from=dependencies --chown=node:node /app ./
 USER node
 
 EXPOSE {port}
 CMD ["npm","start"]
 
-"""
+""".strip() + "\n",
+        encoding="utf-8"
     )
 
     #     docker_file.write_text(

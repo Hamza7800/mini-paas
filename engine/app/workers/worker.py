@@ -111,7 +111,7 @@ while True:
         docker_engine.retire_old_deployments(
             docker_client=docker_client,
             project_id=project_id,
-            active_deployment_id=deployment_id
+            active_container_id=container["container_id"]
         )
 
         # redis_client.hset(

@@ -278,21 +278,25 @@ def update_project_route(subdomain: str, project_id: str, active_deployment_id):
 def retire_old_deployments(
         docker_client: docker.DockerClient,
         project_id: str,
-        active_deployment_id: str
+        active_container_id: str,
 ):
-    running = docker_client.containers.list(filters={"label": f"io.minipaas.project_id={project_id}"})
+    running = docker_client.containers.list(
+        filters={"label": f"io.minipaas.project_id={project_id}"}
+    )
     traefik_container = docker_client.containers.get("minipaas-traefik")
     for old_container in running:
-        if old_container.id == active_deployment_id:
+        if old_container.id == active_container_id:
             continue
+
         old_networks = list(
             old_container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
         )
-        for network in old_networks:
-            if network.startswith("minipaas-deploy-"):
+        for net_name in old_networks:
+            if net_name.startswith("minipaas-deploy-"):
                 try:
-                    old_net = docker_client.networks.get(network)
+                    old_net = docker_client.networks.get(net_name)
                     old_net.disconnect(traefik_container)
                 except Exception:
                     pass
+
         old_container.stop()

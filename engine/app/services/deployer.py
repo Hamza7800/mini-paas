@@ -1,6 +1,10 @@
 import json
+import os
+import subprocess
 import uuid
 import re
+from collections import deque
+
 import docker
 import redis
 
@@ -201,40 +205,79 @@ def sanitize_docker_name(name: str):
     return cleaned.strip(".-") or "app"
 
 
-def build_and_run(build_dir: Path, repo_name: str, deployment_id: str, project_id: str,
-                  docker_client: docker.DockerClient, port: int | None, on_log=None):
+def build_and_run(build_dir: Path,
+                  repo_name: str,
+                  deployment_id: str,
+                  project_id: str,
+                  docker_client: docker.DockerClient,
+                  port: int | None,
+                  on_log=None
+                  ):
     deployment_short_id = deployment_id.replace("-", "")[:12]
     cleaned_name = sanitize_docker_name(repo_name)
     image_tag = f"minipaas-img-{cleaned_name}:{deployment_short_id}"
     container_name = f"minipaas-app-{cleaned_name}-{deployment_short_id}"
     network_name = f"minipaas-deploy-{deployment_short_id}"
 
-    logs = docker_client.api.build(
-        path=str(build_dir),
-        tag=image_tag,
-        rm=True,
-        forcerm=True,
-        nocache=True,
-        decode=True,
-        pull=True,
-        timeout=600,
-        container_limits={
-            "memory": 2 * 1024 * 1024 * 1024,
-            "memswap": 2 * 1024 * 1024 * 1024,
-            "cpushares": 512,
-            # "cpuperiod": 100000,
-            # "cpuquota": 100000
-        }
-    )
-    for chunk in logs:
-        if "stream" in chunk:
+    cmd = [
+        "docker", "buildx", "build",
+        "--load",
+        "--progress=plain",
+        "--no-cache",
+        "--memory=2g",
+        "--cpu-shares=512",
+        "-t", image_tag,
+        "."
+    ]
+
+    recent_logs = deque(maxlen=25)
+    with subprocess.Popen(
+            cmd,
+            cwd=str(build_dir),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env={**os.environ, "DOCKER_BUILDKIT": "1"},
+    ) as process:
+        assert process.stdout is not None
+        for line in process.stdout:
+            recent_logs.append(line)
             if on_log:
-                on_log(chunk["stream"])
-                # print(chunk['stream'], end="")
+                on_log(line)
             else:
-                print(chunk["stream"], end="")
-        elif "error" in chunk:
-            raise RuntimeError(chunk["error"])
+                print(line, end="")
+        return_code = process.wait(timeout=600)
+        if return_code != 0:
+            error_tail = "".join(recent_logs)
+            raise RuntimeError(f"Docker build failed (exit {return_code}):\n{error_tail}")
+
+    # logs = docker_client.api.build(
+    #     path=str(build_dir),
+    #     tag=image_tag,
+    #     rm=True,
+    #     forcerm=True,
+    #     nocache=True,
+    #     decode=True,
+    #     pull=True,
+    #     timeout=600,
+    #     container_limits={
+    #         "memory": 2 * 1024 * 1024 * 1024,
+    #         "memswap": 2 * 1024 * 1024 * 1024,
+    #         "cpushares": 512,
+    #         # "cpuperiod": 100000,
+    #         # "cpuquota": 100000
+    #     }
+    # )
+    # for chunk in logs:
+    #     if "stream" in chunk:
+    #         if on_log:
+    #             on_log(chunk["stream"])
+    #             # print(chunk['stream'], end="")
+    #         else:
+    #             print(chunk["stream"], end="")
+    #     elif "error" in chunk:
+    #         raise RuntimeError(chunk["error"])
     # container_name = f"minipaas-app-{repo_name}"
     # try:
     #     old = docker_client.containers.get(container_name)

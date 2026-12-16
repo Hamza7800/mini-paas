@@ -5,6 +5,8 @@ import os
 import stat
 from pathlib import Path
 
+import yaml
+
 
 class InvalidRepoURLError(Exception):
     pass
@@ -229,13 +231,13 @@ http:
     {project_id}:
       rule: "Host(`{project_id}.localhost`)"
       entryPoints:
-        - web
+            - web
       service: {project_id}
   services:
     {project_id}:
       loadBalancer:
         servers:
-          - url: "http://{container_name}:{port}"
+            - url: "http://{container_name}:{port}"
                 """
         )
         print(F"Route Created")

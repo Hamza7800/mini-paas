@@ -5,7 +5,11 @@ import os
 import stat
 from pathlib import Path
 
-import yaml
+import docker
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+from app.db.session import SessionLocal
+from app.models import Deployment, Project
 
 
 class InvalidRepoURLError(Exception):
@@ -218,13 +222,18 @@ def clone_repo(repo_url: str, deployment_id: str):
 
 def write_traefik_route(project_id: str, container_name: str, port: int):
     try:
-        file_path = Path(f"traefik/dynamic/{project_id}.yml")
-        file_path.parent.mkdir(parents=True, exist_ok=True)
-        file_path.touch(exist_ok=True)
-        print(F"traefik Dir: {file_path}")
-        # TODO will add route file first to a temp folder and then swap it with the real file
+        route_dir = Path(__file__).resolve().parent / "traefik" / "dynamic"
+        route_dir.mkdir(parents=True, exist_ok=True)
+
+        final_path = route_dir / f"{project_id}.yml"
+        temp_path = route_dir / f".{project_id}.yml.temp"
+        # file_path = Path(f"traefik/dynamic/{project_id}.yml")
+        # file_path.parent.mkdir(parents=True, exist_ok=True)
+        # file_path.touch(exist_ok=True)
+        print(F"traefik Dir: {route_dir}")
         # traefik_route_file = traefik_dir / f"{project_id}.yml"
-        file_path.write_text(
+
+        yaml_content = (
             f""" 
 http:
   routers: 
@@ -240,11 +249,50 @@ http:
             - url: "http://{container_name}:{port}"
                 """
         )
-        print(F"Route Created")
+        temp_path.write_text(yaml_content, encoding="utf-8")
+        os.replace(temp_path, final_path)
+        print(f"Route Created")
     except FileNotFoundError as err:
         print(err)
-        pass
+        return None
 
 
 def remove_traefik_route():
     pass
+
+
+def update_project_route(subdomain: str, project_id: str, active_deployment_id):
+    with SessionLocal() as db:
+        stmt = select(Project).where(Project.id == project_id)
+        project = db.scalar(stmt)
+
+        project.subdomain = subdomain
+        project.active_deployment_id = active_deployment_id
+
+        db.commit()
+        db.refresh(project)
+
+        return project
+
+
+def retire_old_deployments(
+        docker_client: docker.DockerClient,
+        project_id: str,
+        active_deployment_id: str
+):
+    running = docker_client.containers.list(filters={"label": f"io.minipaas.project_id={project_id}"})
+    traefik_container = docker_client.containers.get("minipaas-traefik")
+    for old_container in running:
+        if old_container.id == active_deployment_id:
+            continue
+        old_networks = list(
+            old_container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+        )
+        for network in old_networks:
+            if network.startswith("minipaas-deploy-"):
+                try:
+                    old_net = docker_client.networks.get(network)
+                    old_net.disconnect(traefik_container)
+                except Exception:
+                    pass
+        old_container.stop()

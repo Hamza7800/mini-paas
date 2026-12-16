@@ -22,6 +22,7 @@ while True:
     job = json.loads(raw_job)
     print(job)
     deployment_id = job["id"]
+    project_id = job["project_id"]
 
     try:
         update_deployment(
@@ -74,7 +75,7 @@ while True:
             build_dir=build_dir,
             repo_name=f"{repo_name}-{deployment_id[:8]}",
             deployment_id=deployment_id,
-            project_id=job["project_id"],
+            project_id=project_id,
             docker_client=docker_client,
             port=job["port"],
             on_log=push_log,
@@ -97,9 +98,15 @@ while True:
         )
 
         docker_engine.write_traefik_route(
-            project_id=job["project_id"],
+            project_id=project_id,
             container_name=container["container_name"],
             port=int(container["host_port"])
+        )
+
+        docker_engine.update_project_route(
+            subdomain=f"{project_id}.localhost:80",
+            active_deployment_id=deployment_id,
+            project_id=project_id,
         )
 
         # redis_client.hset(

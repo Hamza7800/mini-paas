@@ -16,6 +16,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.redis_keys import build_queue_key
 from app.db.session import SessionLocal
 from app.models.project import Project
 from app.models.deployments import Deployment, DeploymentStatus
@@ -33,7 +34,7 @@ def add_to_queue(project_id: str, dep_id: str, repo_url: str, dep_status: str, r
     }
 
     # r.hset(f"minipass:deploy:{dep_payload['id']}", mapping=dep_payload)
-    r.lpush(f"minipaas:build_queue", json.dumps(dep_payload))
+    r.lpush(build_queue_key(), json.dumps(dep_payload))
 
 
 def create_deployment(project_id: uuid.UUID, repo_url: str, db: Session, r: redis.Redis):
@@ -205,6 +206,21 @@ def sanitize_docker_name(name: str):
     return cleaned.strip(".-") or "app"
 
 
+def build_health_check(port: int):
+    cmd = (
+        f"nc -z 127.0.0.1 {port} || ",
+        f"wget -q --spider http://127.0.0.1:{port} || ",
+        f"curl -sf http://127.0.0.1:{port} || exit 1"
+    )
+    return {
+        "test": ["CMD-SHELL", cmd],
+        "interval": 2_000_000_000,
+        "timeout": 2_000_000_000,
+        "retries": 3,
+        "start_period": 5_000_000_000
+    }
+
+
 def build_and_run(build_dir: Path,
                   repo_name: str,
                   deployment_id: str,
@@ -324,7 +340,9 @@ def build_and_run(build_dir: Path,
         labels={
             "io.minipaas.project_id": project_id,
             "io.minipaas.deployment_id": deployment_id,
-        }
+        },
+
+        healthcheck=build_health_check(port or 3000)
     )
 
     traefik = docker_client.containers.get("minipaas-traefik")
@@ -336,13 +354,16 @@ def build_and_run(build_dir: Path,
     container.reload()
     # host_port = container.ports[f"3000/tcp"][0]["HostPort"]
     # print(f"App live at http://localhost:{host_port}")
+    # print("\n\n\n")
+    # print("Docker Container")
+    # print(container)
     return {
-        "container_name": container_name,
-        "image_tag": image_tag,
-        "host_port": port,
-        "container_id": container.id,
-        "contaier_short_id": container.short_id,
-        "status": container.status,
+        "container_name": str(container_name),
+        "image_tag": str(image_tag),
+        "host_port": int(port) if port is not None else None,
+        "container_id": str(container.id),
+        "container_short_id": str(container.short_id),
+        "status": str(container.status),
         "url": f"http://{container_name}:{port}",
     }
 

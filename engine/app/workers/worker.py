@@ -2,6 +2,7 @@ import json
 
 from app.api.deps import get_redis, get_docker
 from app.clients import docker_engine
+from app.core.redis_keys import build_queue_key, build_health_check_key
 from app.services.deployer import build_and_run, update_deployment
 from app.models.deployments import Deployment, DeploymentStatus
 from app.services.events import publish_deployment_status
@@ -13,7 +14,7 @@ redis_client = get_redis()
 docker_client = get_docker()
 while True:
     result = redis_client.brpop(
-        "minipaas:build_queue",
+        build_queue_key(),
         timeout=5,
     )
     if result is None:
@@ -80,46 +81,25 @@ while True:
             on_log=push_log,
         )
 
+        print("\n\n\n")
         print(container)
-        update_deployment(
-            deployment_id=deployment_id,
-            status=DeploymentStatus.RUNNING,
-            container_name=container["container_name"],
-            host_port=int(container["host_port"]),
-            container_id=container["container_id"],
-            user_id=None,
-        )
+        print("\n\n\n")
 
-        publish_deployment_status(
-            redis_client,
-            deployment_id,
-            DeploymentStatus.RUNNING,
-        )
+        health_check_job = {
+            "project_id": project_id,
+            "container_id": container["container_id"],
+            "deployment_id": deployment_id,
+            "container_name": container["container_name"],
+            "port": container["host_port"],
+        }
 
-        docker_engine.write_traefik_route(
-            project_id=project_id,
-            container_name=container["container_name"],
-            port=int(container["host_port"])
-        )
-
-        docker_engine.update_project_route(
-            subdomain=f"{project_id}.localhost:80",
-            active_deployment_id=deployment_id,
-            project_id=project_id,
-        )
-
-        docker_engine.retire_old_deployments(
-            docker_client=docker_client,
-            project_id=project_id,
-            active_container_id=container["container_id"]
-        )
+        redis_client.lpush(build_health_check_key(), json.dumps(health_check_job))
 
         # redis_client.hset(
         #     f"minipaas:deploy:{deployment_id}",
         #     mapping={"status": "running", "container": json.dumps(container)},
         # )
-        docker_client.images.prune(filters={"dangling": True})
-        docker_client.api.prune_builds(filters={"until": "24h"})
+
 
     except Exception as error:
         # redis_client.hset(

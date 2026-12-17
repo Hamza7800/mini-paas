@@ -216,10 +216,10 @@ def build_health_check(port: int):
     )
     return {
         "test": ["CMD-SHELL", cmd],
-        "interval": 3_000_000_000,  # 2s between checks
-        "timeout": 3_000_000_000,  # 3s per check
-        "retries": 10,  # Allow up to ~25s for slow cold starts under 0.5 CPU
-        "start_period": 10_000_000_000,  # 5s initial grace period
+        "interval": 5_000_000_000,  # Check every 5s (saves CPU/RAM while booting)
+        "timeout": 5_000_000_000,  # 5s timeout per check
+        "retries": 12,  # 12 * 5s = 60s of retries AFTER start_period
+        "start_period": 180_000_000_000,  # 3-minute grace period (failures here don't mark it unhealthy)
     }
 
 

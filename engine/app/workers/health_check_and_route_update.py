@@ -100,6 +100,8 @@ while True:
             DeploymentStatus.RUNNING,
         )
 
+        time.sleep(3)
+
         docker_engine.retire_old_deployments(
             docker_client=docker_client,
             project_id=project_id,

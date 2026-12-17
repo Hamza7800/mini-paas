@@ -208,9 +208,11 @@ def sanitize_docker_name(name: str):
 
 def build_health_check(port: int):
     cmd = (
-        f"nc -z 127.0.0.1 {port} || ",
-        f"wget -q --spider http://127.0.0.1:{port} || ",
-        f"curl -sf http://127.0.0.1:{port} || exit 1"
+        f"nc -z 127.0.0.1 {port} || "
+        f"wget -q --spider http://127.0.0.1:{port} || "
+        f"curl -sf http://127.0.0.1:{port} || "
+        f"node -e \"require('net').connect({port}, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))\" || "
+        f"exit 1"
     )
     return {
         "test": ["CMD-SHELL", cmd],

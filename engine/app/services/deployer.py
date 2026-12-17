@@ -208,18 +208,18 @@ def sanitize_docker_name(name: str):
 
 def build_health_check(port: int):
     cmd = (
-        f"nc -z 127.0.0.1 {port} || "
-        f"wget -q --spider http://127.0.0.1:{port} || "
-        f"curl -sf http://127.0.0.1:{port} || "
-        f"node -e \"require('net').connect({port}, '127.0.0.1').on('connect', () => process.exit(0)).on('error', () => process.exit(1))\" || "
+        f"nc -z localhost {port} || "
+        f"wget -q --spider http://localhost:{port} || "
+        f"curl -sf http://localhost:{port} || "
+        f"node -e \"require('net').connect({port}, 'localhost').on('connect', () => process.exit(0)).on('error', () => process.exit(1))\" || "
         f"exit 1"
     )
     return {
         "test": ["CMD-SHELL", cmd],
-        "interval": 2_000_000_000,
-        "timeout": 2_000_000_000,
-        "retries": 3,
-        "start_period": 5_000_000_000
+        "interval": 3_000_000_000,  # 2s between checks
+        "timeout": 3_000_000_000,  # 3s per check
+        "retries": 10,  # Allow up to ~25s for slow cold starts under 0.5 CPU
+        "start_period": 10_000_000_000,  # 5s initial grace period
     }
 
 

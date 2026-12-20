@@ -208,7 +208,7 @@ def start_deployment_route(
     )
     return {
         "success": True,
-        "message": "Application started and serving traffic",
+        "message": "Starting application — waiting for health check",
         "data": result,
     }
 
@@ -235,7 +235,7 @@ def restart_deployment_route(
     )
     return {
         "success": True,
-        "message": "Application restarted",
+        "message": "Restarting application — waiting for health check",
         "data": result,
     }
 
@@ -282,22 +282,54 @@ async def deployment_events(
     stream_key = deployment_events_key(str(dep_uuid))
 
     async def event_generator():
+        def decode(value: bytes | str) -> str:
+            if isinstance(value, bytes):
+                return value.decode("utf-8")
+            return str(value)
+
         cursor = last_event_id or "0-0"
         last_emitted_status: str | None = None
 
-        # If DB is already terminal before streaming starts, emit authoritative state immediately if stream is empty
-        if initial_status in TERMINAL_STATUS_VALUES and not last_event_id:
-            existing = await asyncio.to_thread(
+        # On fresh SSE connection (no Last-Event-ID), anchor cursor to the latest stream entry
+        # so restarted/resumed deployments never replay stale terminal events from an earlier run.
+        if not last_event_id:
+            latest_entries = await asyncio.to_thread(
                 redis_client.xrevrange, stream_key, count=1
             )
-            if not existing:
-                payload = {
+            if latest_entries:
+                latest_id_raw, latest_fields_raw = latest_entries[0]
+                cursor = decode(latest_id_raw)
+                latest_payload = {
+                    decode(k): decode(v) for k, v in latest_fields_raw.items()
+                }
+                latest_status = latest_payload.get("status", "").lower()
+
+                # If DB state differs from the last stream entry (e.g. DB is deploying), emit DB truth
+                if initial_status not in TERMINAL_STATUS_VALUES and latest_status in TERMINAL_STATUS_VALUES:
+                    synth = {
+                        "type": "status_changed",
+                        "deployment_id": str(dep_uuid),
+                        "status": initial_status,
+                    }
+                    last_emitted_status = initial_status
+                    yield f"id: {cursor}\nevent: deployment\ndata: {json.dumps(synth)}\n\n"
+                else:
+                    last_emitted_status = latest_status or initial_status
+                    yield f"id: {cursor}\nevent: deployment\ndata: {json.dumps(latest_payload)}\n\n"
+                    if initial_status in TERMINAL_STATUS_VALUES and (
+                        latest_status in TERMINAL_STATUS_VALUES
+                    ):
+                        return
+            else:
+                synth = {
                     "type": "status_changed",
                     "deployment_id": str(dep_uuid),
                     "status": initial_status,
                 }
-                yield f"event: deployment\ndata: {json.dumps(payload)}\n\n"
-                return
+                last_emitted_status = initial_status
+                yield f"event: deployment\ndata: {json.dumps(synth)}\n\n"
+                if initial_status in TERMINAL_STATUS_VALUES:
+                    return
 
         while not await request.is_disconnected():
             try:
@@ -337,12 +369,6 @@ async def deployment_events(
 
             for _, entries in messages:
                 for message_id, fields in entries:
-
-                    def decode(value: bytes | str) -> str:
-                        if isinstance(value, bytes):
-                            return value.decode("utf-8")
-                        return str(value)
-
                     cursor = decode(message_id)
                     payload = {
                         decode(key): decode(value) for key, value in fields.items()

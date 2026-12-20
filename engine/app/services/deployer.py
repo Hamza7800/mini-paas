@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import threading
 import time
 import uuid
 
@@ -191,13 +192,24 @@ def create_project_and_deploy(
 
 
 def _serialize_project_summary(proj: Project) -> dict:
-    deployments = list(proj.deployments or [])
-    latest_dep = max(deployments, key=lambda d: d.created_at) if deployments else None
+    deployments = sorted(
+        list(proj.deployments or []),
+        key=lambda d: d.created_at,
+        reverse=True,
+    )
+    latest_dep = deployments[0] if deployments else None
+    in_progress_dep = next(
+        (d for d in deployments if d.status in IN_PROGRESS_STATUSES),
+        None,
+    )
+    tracked_dep = in_progress_dep or latest_dep
     active_dep = _resolve_active_deployment(proj, deployments)
 
     active_status = active_dep.status.value if active_dep and active_dep.status else None
-    latest_status = latest_dep.status.value if latest_dep and latest_dep.status else None
-    primary_status = active_status or latest_status
+    tracked_status = (
+        tracked_dep.status.value if tracked_dep and tracked_dep.status else None
+    )
+    primary_status = active_status or tracked_status
     subdomain = _clean_subdomain(proj.subdomain)
     if active_dep and not subdomain:
         subdomain = build_project_subdomain(str(proj.id))
@@ -212,13 +224,13 @@ def _serialize_project_summary(proj: Project) -> dict:
         "activeDeploymentId": str(active_dep.id) if active_dep else None,
         "activeStatus": active_status,
         "deploymentId": str(latest_dep.id) if latest_dep else None,
-        "latestDeploymentId": str(latest_dep.id) if latest_dep else None,
-        "latestStatus": latest_status,
+        "latestDeploymentId": str(tracked_dep.id) if tracked_dep else None,
+        "latestStatus": tracked_status,
         "status": primary_status,
         "hostPort": (
             active_dep.host_port
             if active_dep and active_dep.host_port
-            else (latest_dep.host_port if latest_dep else None)
+            else (tracked_dep.host_port if tracked_dep else None)
         ),
     }
 
@@ -524,19 +536,22 @@ def wait_for_container_health(
         if health_block is None and c_status == "running" and (time.time() - started_at) >= 4:
             return True
 
-        if health_status == "unhealthy":
-            health_logs = health_block.get("Log", []) if isinstance(health_block, dict) else []
-            last_probe = health_logs[-1].get("Output", "").strip() if health_logs else "No probe output"
-            app_logs = container.logs(tail=30).decode("utf-8", errors="replace")
-            raise RuntimeError(
-                f"Container failed health checks ({last_probe}). Recent container logs:\n{app_logs}"
-            )
-
+        # Note: While c_status == "running" and time.time() < deadline, keep polling even if
+        # Docker's probe counter temporarily marked Health.Status == "unhealthy" (e.g. slow VBox
+        # boot exceeding an older container's start_period). Docker continues probing every 5s
+        # and flips Status -> "healthy" as soon as the app binds its port.
         time.sleep(3)
 
+    last_probe = ""
+    state = container.attrs.get("State", {})
+    health_block = state.get("Health")
+    if isinstance(health_block, dict):
+        health_logs = health_block.get("Log", [])
+        if health_logs:
+            last_probe = f" Last probe: {health_logs[-1].get('Output', '').strip()}"
     logs = container.logs(tail=40).decode("utf-8", errors="replace")
     raise TimeoutError(
-        f"Container did not become healthy within {timeout_seconds} seconds.\nRecent logs:\n{logs}"
+        f"Container did not become healthy within {timeout_seconds} seconds.{last_probe}\nRecent logs:\n{logs}"
     )
 
 
@@ -793,6 +808,121 @@ def stop_deployment(
     }
 
 
+def _complete_container_boot_and_cutover(
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+    project_id: str,
+    deployment_id: str,
+    container_id: str,
+    container_name: str,
+    network_name: str,
+    port: int,
+) -> None:
+    """Background monitor for Start/Restart: waits until container passes health checks before marking Live."""
+    proj_uuid = uuid.UUID(str(project_id))
+    dep_uuid = uuid.UUID(str(deployment_id))
+
+    try:
+        # Give Docker daemon a moment after start/restart to reset Health.Status -> "starting"
+        time.sleep(2)
+        wait_for_container_health(
+            docker_client=docker_client,
+            container_id=container_id,
+            max_wait=settings.CONTAINER_BOOT_TIMEOUT_SECONDS,
+        )
+
+        with SessionLocal() as db:
+            current_dep = db.get(Deployment, dep_uuid)
+            if not current_dep or current_dep.status != DeploymentStatus.DEPLOYING:
+                return
+
+        connect_traefik_to_network(docker_client, network_name)
+        write_traefik_route(
+            project_id=str(project_id),
+            container_name=container_name,
+            port=port,
+        )
+
+        now = datetime.now(timezone.utc)
+        normalized_subdomain = build_project_subdomain(str(project_id))
+        superseded_ids: list[str] = []
+
+        with SessionLocal() as db:
+            prev_running = db.scalars(
+                select(Deployment).where(
+                    Deployment.project_id == proj_uuid,
+                    Deployment.id != dep_uuid,
+                    Deployment.status.in_(list(LIVE_STATUSES)),
+                )
+            ).all()
+            for old_dep in prev_running:
+                old_dep.status = DeploymentStatus.STOPPED
+                old_dep.updated_at = now
+                superseded_ids.append(str(old_dep.id))
+
+            dep = db.get(Deployment, dep_uuid)
+            if dep:
+                dep.status = DeploymentStatus.RUNNING
+                dep.container_id = container_id
+                dep.container_name = container_name
+                dep.host_port = port
+                dep.updated_at = now
+
+            proj = db.get(Project, proj_uuid)
+            if proj:
+                proj.active_deployment_id = str(dep_uuid)
+                proj.subdomain = normalized_subdomain
+                proj.updated_at = now
+
+            db.commit()
+
+        publish_deployment_status(
+            redis_client,
+            str(deployment_id),
+            DeploymentStatus.RUNNING,
+            message="Application is live and serving traffic.",
+        )
+        for old_id in superseded_ids:
+            publish_deployment_status(
+                redis_client,
+                old_id,
+                DeploymentStatus.STOPPED,
+                message="Replaced by active deployment.",
+            )
+
+        time.sleep(2)
+        retire_old_deployments(
+            docker_client=docker_client,
+            project_id=str(project_id),
+            active_container_id=container_id,
+        )
+    except Exception as err:
+        logger.exception("Container %s failed health checks on start/restart: %s", container_id, err)
+        try:
+            failed_container = docker_client.containers.get(container_id)
+            if failed_container.status == "running":
+                failed_container.stop(timeout=5)
+        except Exception:
+            pass
+
+        should_publish_crash = False
+        with SessionLocal() as db:
+            dep = db.get(Deployment, dep_uuid)
+            if dep and dep.status == DeploymentStatus.DEPLOYING:
+                dep.status = DeploymentStatus.CRASHED
+                dep.updated_at = datetime.now(timezone.utc)
+                db.commit()
+                should_publish_crash = True
+
+        if should_publish_crash:
+            publish_deployment_status(
+                redis_client,
+                str(deployment_id),
+                DeploymentStatus.CRASHED,
+                message="Application failed health checks while booting.",
+            )
+
+
 def start_or_restart_deployment(
     deployment_id: uuid.UUID,
     user_id: str,
@@ -806,7 +936,7 @@ def start_or_restart_deployment(
     if deployment.status in IN_PROGRESS_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Deployment is still building or booting.",
+            detail="Deployment is already building or booting.",
         )
 
     other_in_progress = db.scalar(
@@ -829,7 +959,10 @@ def start_or_restart_deployment(
         )
 
     normalized_port = normalize_port(deployment.host_port or project.internal_port)
-    was_active = project.active_deployment_id == str(deployment.id)
+    was_active = (
+        project.active_deployment_id == str(deployment.id)
+        or (project.active_deployment_id is None and deployment.status in LIVE_STATUSES)
+    )
     network_name = _resolve_deployment_network_name(container, deployment.id)
 
     try:
@@ -853,6 +986,12 @@ def start_or_restart_deployment(
         except APIError:
             pass
 
+    is_restarting = container.status == "running" and restart_if_running
+
+    # If restarting the currently live container in-place, take it out of live status while it reboots
+    if was_active:
+        remove_traefik_route(str(project.id))
+
     try:
         if container.status == "running":
             if restart_if_running:
@@ -867,12 +1006,11 @@ def start_or_restart_deployment(
 
     time.sleep(1.5)
     container.reload()
+    now = datetime.now(timezone.utc)
     if container.status != "running":
-        now = datetime.now(timezone.utc)
         deployment.status = DeploymentStatus.CRASHED
         deployment.updated_at = now
         if was_active:
-            remove_traefik_route(str(project.id))
             project.active_deployment_id = None
             project.updated_at = now
         db.commit()
@@ -887,66 +1025,49 @@ def start_or_restart_deployment(
             detail="Application exited immediately after starting.",
         )
 
-    # Cutover Traefik & sync Postgres state
-    connect_traefik_to_network(docker_client, network_name)
-    write_traefik_route(
-        project_id=str(project.id),
-        container_name=container.name,
-        port=normalized_port,
-    )
-
-    now = datetime.now(timezone.utc)
-    normalized_subdomain = build_project_subdomain(str(project.id))
-    superseded_ids: list[str] = []
-
-    prev_running = db.scalars(
-        select(Deployment).where(
-            Deployment.project_id == project.id,
-            Deployment.id != deployment.id,
-            Deployment.status.in_(list(LIVE_STATUSES)),
-        )
-    ).all()
-    for old_dep in prev_running:
-        old_dep.status = DeploymentStatus.STOPPED
-        old_dep.updated_at = now
-        superseded_ids.append(str(old_dep.id))
-
-    deployment.status = DeploymentStatus.RUNNING
+    # Mark deployment as DEPLOYING ("Booting") until wait_for_container_health passes!
+    deployment.status = DeploymentStatus.DEPLOYING
     deployment.container_id = container.id
     deployment.container_name = container.name
     deployment.host_port = normalized_port
     deployment.updated_at = now
-
-    project.active_deployment_id = str(deployment.id)
-    project.subdomain = normalized_subdomain
-    project.updated_at = now
+    if was_active:
+        project.active_deployment_id = None
+        project.updated_at = now
     db.commit()
 
+    boot_msg = (
+        f"Restarting application and verifying health (up to {settings.CONTAINER_BOOT_TIMEOUT_SECONDS // 60}m)..."
+        if is_restarting
+        else f"Starting application and verifying health (up to {settings.CONTAINER_BOOT_TIMEOUT_SECONDS // 60}m)..."
+    )
     publish_deployment_status(
         redis_client,
         str(deployment.id),
-        DeploymentStatus.RUNNING,
-        message="Application is live and serving traffic.",
+        DeploymentStatus.DEPLOYING,
+        message=boot_msg,
     )
-    for old_id in superseded_ids:
-        publish_deployment_status(
-            redis_client,
-            old_id,
-            DeploymentStatus.STOPPED,
-            message="Replaced by active deployment.",
-        )
 
-    retire_old_deployments(
-        docker_client=docker_client,
-        project_id=str(project.id),
-        active_container_id=container.id,
-    )
+    threading.Thread(
+        target=_complete_container_boot_and_cutover,
+        kwargs={
+            "docker_client": docker_client,
+            "redis_client": redis_client,
+            "project_id": str(project.id),
+            "deployment_id": str(deployment.id),
+            "container_id": container.id,
+            "container_name": container.name,
+            "network_name": network_name,
+            "port": normalized_port,
+        },
+        daemon=True,
+    ).start()
 
     return {
         "id": str(deployment.id),
         "project_id": str(project.id),
-        "status": DeploymentStatus.RUNNING.value,
-        "is_active": True,
+        "status": DeploymentStatus.DEPLOYING.value,
+        "is_active": False,
     }
 
 

@@ -283,7 +283,12 @@ const DeploymentsDetails = () => {
               </Button>
             )}
 
-            {!inProgress && (
+            {inProgress ? (
+              <Button size="sm" variant="secondary" isDisabled>
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                {data.status === "deploying" ? "Booting..." : "Deploying..."}
+              </Button>
+            ) : (
               <Button
                 size="sm"
                 variant={isLive ? "secondary" : "primary"}

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
-from sqlalchemy import String, Integer, DateTime, ForeignKey, Enum as SAEnum
+from sqlalchemy import String, Integer, DateTime, ForeignKey, Text, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.session import Base
@@ -64,6 +64,11 @@ class Deployment(Base):
     host_port: Mapped[int | None] = mapped_column(
         "host_port",
         Integer,
+        nullable=True,
+    )
+    build_logs: Mapped[str | None] = mapped_column(
+        "build_logs",
+        Text,
         nullable=True,
     )
     created_at: Mapped[datetime] = mapped_column(

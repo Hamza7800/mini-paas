@@ -1,10 +1,11 @@
 import asyncio
 import json
 import logging
+from typing import Literal
 import uuid
 
 import docker
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 import redis
 from redis.exceptions import RedisError, TimeoutError as RedisTimeoutError
@@ -17,7 +18,12 @@ from app.core.redis_keys import deployment_events_key
 from app.db.session import SessionLocal
 from app.models import Deployment, DeploymentStatus, Project, User
 from app.schemas.common import ApiResponse
-from app.schemas.deployment import DeploymentActionResult, RedeployResult
+from app.schemas.deployment import (
+    DeploymentActionResult,
+    DeploymentDeleteResult,
+    DeploymentLogsData,
+    RedeployResult,
+)
 from app.services import deployer
 
 router = APIRouter()
@@ -265,6 +271,88 @@ def redeploy_deployment_route(
     }
 
 
+@router.post(
+    "/{deployment_id}/rollback",
+    response_model=ApiResponse[DeploymentActionResult],
+)
+def rollback_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.rollback_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Rolling back — starting previous container and verifying health",
+        "data": result,
+    }
+
+
+@router.get(
+    "/{deployment_id}/logs",
+    response_model=ApiResponse[DeploymentLogsData],
+)
+def get_deployment_logs_route(
+    deployment_id: str,
+    kind: Literal["build", "runtime"] = Query(default="build"),
+    tail: int = Query(default=400, ge=20, le=2500),
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    data = deployer.get_deployment_logs(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        kind=kind,
+        tail=tail,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Logs fetched",
+        "data": data,
+    }
+
+
+@router.delete(
+    "/{deployment_id}",
+    response_model=ApiResponse[DeploymentDeleteResult],
+)
+def delete_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.delete_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Deployment and container resources deleted",
+        "data": result,
+    }
+
+
 @router.get("/{deployment_id}/events")
 async def deployment_events(
     deployment_id: str,
@@ -303,10 +391,17 @@ async def deployment_events(
                 latest_payload = {
                     decode(k): decode(v) for k, v in latest_fields_raw.items()
                 }
+                latest_type = latest_payload.get("type", "")
                 latest_status = latest_payload.get("status", "").lower()
 
-                # If DB state differs from the last stream entry (e.g. DB is deploying), emit DB truth
-                if initial_status not in TERMINAL_STATUS_VALUES and latest_status in TERMINAL_STATUS_VALUES:
+                # Anchor cursor at the latest stream entry and emit authoritative status snapshot
+                if (
+                    latest_type == "build_log"
+                    or (
+                        initial_status not in TERMINAL_STATUS_VALUES
+                        and latest_status in TERMINAL_STATUS_VALUES
+                    )
+                ):
                     synth = {
                         "type": "status_changed",
                         "deployment_id": str(dep_uuid),
@@ -314,6 +409,8 @@ async def deployment_events(
                     }
                     last_emitted_status = initial_status
                     yield f"id: {cursor}\nevent: deployment\ndata: {json.dumps(synth)}\n\n"
+                    if initial_status in TERMINAL_STATUS_VALUES:
+                        return
                 else:
                     last_emitted_status = latest_status or initial_status
                     yield f"id: {cursor}\nevent: deployment\ndata: {json.dumps(latest_payload)}\n\n"
@@ -337,7 +434,7 @@ async def deployment_events(
                 messages = await asyncio.to_thread(
                     redis_client.xread,
                     {stream_key: cursor},
-                    count=20,
+                    count=100,
                     block=10000,
                 )
             except RedisTimeoutError:

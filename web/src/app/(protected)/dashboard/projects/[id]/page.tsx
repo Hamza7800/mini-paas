@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -11,26 +12,44 @@ import {
   GitBranch,
   Globe,
   History,
+  KeyRound,
+  Layers,
   Loader2,
   Play,
   Rocket,
+  RotateCcw,
   RotateCw,
   Server,
   ShieldCheck,
   Square,
+  Trash2,
   XCircle,
 } from "lucide-react";
-import { Button, Card, Chip, toast } from "@heroui/react";
+import {
+  Alert,
+  AlertDialog,
+  Button,
+  Card,
+  Chip,
+  toast,
+} from "@heroui/react";
 import { useDeploymentEvents } from "@/hooks/use-deployment-events";
 import {
+  useDeleteDeployment,
+  useDeleteProject,
   useNewDeployment,
   useProjectDeployments,
   useProjectDetail,
   useRestartDeployment,
+  useRollbackDeployment,
   useStartDeployment,
   useStopDeployment,
 } from "@/hooks/use-project";
-import { formatStackLabel, isDeploymentInProgress } from "@/lib/types";
+import {
+  DeploymentItem,
+  formatStackLabel,
+  isDeploymentInProgress,
+} from "@/lib/types";
 import { useRouter } from "nextjs-toploader/app";
 
 const statusMap: Record<
@@ -88,6 +107,15 @@ export default function ProjectDetails() {
   const stopDep = useStopDeployment();
   const startDep = useStartDeployment();
   const restartDep = useRestartDeployment();
+  const rollbackDep = useRollbackDeployment();
+  const deleteDep = useDeleteDeployment();
+  const deleteProj = useDeleteProject();
+
+  const [confirmDeleteProject, setConfirmDeleteProject] = useState(false);
+  const [deploymentToDelete, setDeploymentToDelete] = useState<{
+    item: DeploymentItem;
+    number: number;
+  } | null>(null);
 
   const deploymentsList = Array.isArray(deploymentsData) ? deploymentsData : [];
   const inProgressDeployment = deploymentsList.find((d) =>
@@ -117,7 +145,10 @@ export default function ProjectDetails() {
     newDep.isPending ||
     stopDep.isPending ||
     startDep.isPending ||
-    restartDep.isPending;
+    restartDep.isPending ||
+    rollbackDep.isPending ||
+    deleteDep.isPending ||
+    deleteProj.isPending;
 
   if (isProjectLoading || isDeploymentsLoading) {
     return (
@@ -154,6 +185,17 @@ export default function ProjectDetails() {
   const liveUrl =
     activeDeployment && cleanSubdomain ? `http://${cleanSubdomain}` : null;
 
+  const handleRedeploy = () => {
+    newDep.mutate(
+      { projectId: id },
+      {
+        onSuccess: (created) => {
+          router.push(`/dashboard/projects/deployments/${created.id}`);
+        },
+      }
+    );
+  };
+
   return (
     <div className="w-full max-w-4xl mx-auto px-4 py-8 space-y-6">
       <Link
@@ -163,6 +205,66 @@ export default function ProjectDetails() {
         <ArrowLeft className="h-4 w-4" />
         Projects
       </Link>
+
+      {/* Project Sub-Navigation */}
+      <div className="flex items-center justify-between border-b pb-3 gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
+          <Link href={`/dashboard/projects/${id}`}>
+            <Button size="sm" variant="primary">
+              <Layers className="mr-1.5 h-3.5 w-3.5" />
+              Deployments
+              <Chip size="sm" variant="soft" className="ml-1.5">
+                {deploymentsList.length}
+              </Chip>
+            </Button>
+          </Link>
+          <Link href={`/dashboard/projects/${id}/environment`}>
+            <Button size="sm" variant="secondary">
+              <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+              Environment
+              {project?.envCount ? (
+                <Chip size="sm" variant="soft" className="ml-1.5">
+                  {project.envCount}
+                </Chip>
+              ) : null}
+            </Button>
+          </Link>
+        </div>
+
+        <Button
+          size="sm"
+          variant="outline"
+          isDisabled={isActionBusy || Boolean(inProgressDeployment)}
+          onClick={() => setConfirmDeleteProject(true)}
+        >
+          <Trash2 className="mr-1.5 h-3.5 w-3.5 text-danger" />
+          Delete Project
+        </Button>
+      </div>
+
+      {/* Unapplied Env Changes Banner */}
+      {project?.needsRedeploy && !inProgressDeployment && (
+        <Alert status="warning" className="items-center">
+          <Alert.Indicator />
+          <Alert.Content className="flex-1">
+            <Alert.Title className="font-semibold text-sm">
+              Environment changes pending redeployment
+            </Alert.Title>
+            <Alert.Description className="text-xs">
+              Your encrypted environment variables changed since the last build.
+              Redeploy to apply them with zero downtime.
+            </Alert.Description>
+          </Alert.Content>
+          <Button
+            size="sm"
+            isDisabled={isActionBusy}
+            onClick={handleRedeploy}
+          >
+            <Rocket className="mr-1.5 h-3.5 w-3.5" />
+            Redeploy Now
+          </Button>
+        </Alert>
+      )}
 
       {/* Project Overview & Controls */}
       <Card className="p-6 space-y-4">
@@ -295,18 +397,7 @@ export default function ProjectDetails() {
               size="sm"
               variant={liveUrl ? "secondary" : "primary"}
               isDisabled={isActionBusy || Boolean(inProgressDeployment)}
-              onClick={() => {
-                newDep.mutate(
-                  { projectId: id },
-                  {
-                    onSuccess: (created) => {
-                      router.push(
-                        `/dashboard/projects/deployments/${created.id}`
-                      );
-                    },
-                  }
-                );
-              }}
+              onClick={handleRedeploy}
             >
               {newDep.isPending ? (
                 <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -325,14 +416,14 @@ export default function ProjectDetails() {
               <>
                 <span className="flex items-center gap-2 text-foreground">
                   <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
-                  Live app stays online while the new deployment finishes
+                  Live app stays online while the target deployment finishes
                   booting.
                 </span>
                 <Link
                   href={`/dashboard/projects/deployments/${inProgressDeployment.id}`}
                   className="font-medium text-primary hover:underline shrink-0"
                 >
-                  View active build →
+                  View active rollout →
                 </Link>
               </>
             ) : (
@@ -365,12 +456,12 @@ export default function ProjectDetails() {
                 href={`/dashboard/projects/deployments/${inProgressDeployment.id}`}
                 className="font-medium text-primary hover:underline shrink-0"
               >
-                Watch progress →
+                Watch live logs →
               </Link>
             </>
           ) : (
             <span className="text-muted-foreground">
-              Application is offline. Start a stopped deployment or click
+              Application is offline. Start a previous deployment or click
               Redeploy to build a fresh version.
             </span>
           )}
@@ -379,13 +470,10 @@ export default function ProjectDetails() {
 
       {/* Deployments List */}
       <div className="space-y-3">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold tracking-tight">
-            Deployments
+            Deployment History
           </h2>
-          <Chip size="sm" variant="soft">
-            {deploymentsList.length}
-          </Chip>
         </div>
 
         {deploymentsList.length === 0 ? (
@@ -404,6 +492,7 @@ export default function ProjectDetails() {
               const deployNumber = deploymentsList.length - index;
               const statusKey = dep.status ?? "queued";
               const isLiveDep = dep.isActive;
+              const isDepInProgress = isDeploymentInProgress(dep.status);
               const currentStatus = isLiveDep
                 ? { label: "Live", color: "success" as const }
                 : (statusMap[statusKey] ?? {
@@ -411,11 +500,14 @@ export default function ProjectDetails() {
                     color: "default" as const,
                   });
 
-              const canStartThis =
+              const canRollbackOrStart =
                 !isLiveDep &&
                 !inProgressDeployment &&
                 dep.hasContainer &&
                 (dep.status === "stopped" || dep.status === "exited");
+
+              const isRollbackAction =
+                canRollbackOrStart && Boolean(activeDeployment);
 
               return (
                 <Card
@@ -427,7 +519,7 @@ export default function ProjectDetails() {
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <Link
                       href={`/dashboard/projects/deployments/${dep.id}`}
-                      className="flex items-center gap-3 min-w-0 flex-1 group"
+                      className="flex items-center gap-2.5 min-w-0 flex-1 group flex-wrap"
                     >
                       <span className="font-semibold text-sm group-hover:text-primary transition-colors">
                         Deployment #{deployNumber}
@@ -455,33 +547,64 @@ export default function ProjectDetails() {
                       )}
                     </Link>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-3 text-xs text-muted-foreground shrink-0">
-                      <span className="inline-flex items-center gap-1.5">
+                    <div className="flex items-center justify-between sm:justify-end gap-2.5 text-xs text-muted-foreground shrink-0">
+                      <span className="inline-flex items-center gap-1">
                         <Clock className="h-3.5 w-3.5" />
                         {formatTimestamp(dep.createdAt)}
                       </span>
 
-                      {canStartThis && (
+                      {canRollbackOrStart && (
                         <Button
                           size="sm"
                           variant="secondary"
                           isDisabled={isActionBusy}
                           onClick={() => {
-                            startDep.mutate(dep.id, {
-                              onSuccess: () => router.refresh(),
-                            });
+                            if (isRollbackAction) {
+                              rollbackDep.mutate(dep.id, {
+                                onSuccess: () => router.refresh(),
+                              });
+                            } else {
+                              startDep.mutate(dep.id, {
+                                onSuccess: () => router.refresh(),
+                              });
+                            }
                           }}
                         >
-                          <Play className="mr-1 h-3 w-3" />
-                          Start
+                          {isRollbackAction ? (
+                            <>
+                              <RotateCcw className="mr-1 h-3 w-3" />
+                              Rollback
+                            </>
+                          ) : (
+                            <>
+                              <Play className="mr-1 h-3 w-3" />
+                              Start
+                            </>
+                          )}
+                        </Button>
+                      )}
+
+                      {!isDepInProgress && !isLiveDep && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          isDisabled={isActionBusy}
+                          onClick={() =>
+                            setDeploymentToDelete({
+                              item: dep,
+                              number: deployNumber,
+                            })
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-danger" />
                         </Button>
                       )}
 
                       <Link
                         href={`/dashboard/projects/deployments/${dep.id}`}
-                        className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary transition-colors"
+                        className="inline-flex items-center gap-1 font-medium text-foreground hover:text-primary transition-colors pl-1"
                       >
-                        Details
+                        Logs & Details
                         <ArrowUpRight className="h-3.5 w-3.5" />
                       </Link>
                     </div>
@@ -492,6 +615,118 @@ export default function ProjectDetails() {
           </div>
         )}
       </div>
+
+      {/* Delete Project Confirmation AlertDialog */}
+      <AlertDialog
+        isOpen={confirmDeleteProject}
+        onOpenChange={setConfirmDeleteProject}
+      >
+        <AlertDialog.Backdrop isDismissable>
+          <AlertDialog.Container>
+            <AlertDialog.Dialog className="sm:max-w-md">
+              <AlertDialog.CloseTrigger />
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="danger" />
+                <AlertDialog.Heading>
+                  Delete {project?.name}?
+                </AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p className="text-sm text-muted-foreground">
+                  This permanently deletes the project, removes its live route,
+                  destroys all deployment containers, images, and isolated
+                  networks, and erases all encrypted environment variables.
+                </p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer className="gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setConfirmDeleteProject(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  isDisabled={deleteProj.isPending}
+                  onClick={() => {
+                    deleteProj.mutate(id, {
+                      onSuccess: () => {
+                        setConfirmDeleteProject(false);
+                        router.push("/dashboard/projects");
+                        router.refresh();
+                      },
+                    });
+                  }}
+                >
+                  {deleteProj.isPending && (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Delete Project
+                </Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      </AlertDialog>
+
+      {/* Delete Single Deployment Confirmation AlertDialog */}
+      <AlertDialog
+        isOpen={Boolean(deploymentToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setDeploymentToDelete(null);
+        }}
+      >
+        <AlertDialog.Backdrop isDismissable>
+          <AlertDialog.Container>
+            <AlertDialog.Dialog className="sm:max-w-md">
+              <AlertDialog.CloseTrigger />
+              <AlertDialog.Header>
+                <AlertDialog.Icon status="danger" />
+                <AlertDialog.Heading>
+                  Delete Deployment #{deploymentToDelete?.number}?
+                </AlertDialog.Heading>
+              </AlertDialog.Header>
+              <AlertDialog.Body>
+                <p className="text-sm text-muted-foreground">
+                  This removes the stopped container, its built image, and its
+                  isolated bridge network from the host, along with its saved
+                  build logs.
+                </p>
+              </AlertDialog.Body>
+              <AlertDialog.Footer className="gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setDeploymentToDelete(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  isDisabled={deleteDep.isPending}
+                  onClick={() => {
+                    if (!deploymentToDelete) return;
+                    deleteDep.mutate(deploymentToDelete.item.id, {
+                      onSuccess: () => {
+                        setDeploymentToDelete(null);
+                        router.refresh();
+                      },
+                    });
+                  }}
+                >
+                  {deleteDep.isPending && (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Delete Deployment
+                </Button>
+              </AlertDialog.Footer>
+            </AlertDialog.Dialog>
+          </AlertDialog.Container>
+        </AlertDialog.Backdrop>
+      </AlertDialog>
     </div>
   );
 }

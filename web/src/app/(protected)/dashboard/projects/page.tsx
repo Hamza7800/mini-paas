@@ -1,12 +1,13 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { useProjects } from "@/hooks/use-project";
 import {
   DeploymentStatus,
   formatStackLabel,
   isDeploymentInProgress,
 } from "@/lib/types";
-import { Button, Card, Chip, toast } from "@heroui/react";
+import { Button, Card, Chip, Input, TextField, toast } from "@heroui/react";
 import {
   ArrowUpRight,
   Clock,
@@ -14,13 +15,17 @@ import {
   FolderGit2,
   GitBranch,
   Globe,
+  KeyRound,
   Loader2,
   Plus,
   RotateCcwIcon,
+  Search,
   Server,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "nextjs-toploader/app";
+
+type FilterTab = "all" | "live" | "deploying" | "offline";
 
 const statusConfig: Record<
   DeploymentStatus,
@@ -60,7 +65,30 @@ function formatDate(date: Date | string) {
 const Projects = () => {
   const { data, isPending, refetch, isRefetching } = useProjects();
   const router = useRouter();
-  const projects = data?.data ?? [];
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filter, setFilter] = useState<FilterTab>("all");
+
+  const projects = useMemo(() => data?.data ?? [], [data?.data]);
+
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return projects.filter((proj) => {
+      const isLive = Boolean(proj.activeDeploymentId);
+      const latestStatus = proj.latestStatus ?? proj.status;
+      const deploying = isDeploymentInProgress(latestStatus);
+
+      if (filter === "live" && !isLive) return false;
+      if (filter === "deploying" && !deploying) return false;
+      if (filter === "offline" && (isLive || deploying)) return false;
+
+      if (!q) return true;
+      return (
+        proj.name.toLowerCase().includes(q) ||
+        proj.repoUrl.toLowerCase().includes(q) ||
+        formatStackLabel(proj.stack).toLowerCase().includes(q)
+      );
+    });
+  }, [projects, searchQuery, filter]);
 
   if (isPending) {
     return (
@@ -77,8 +105,9 @@ const Projects = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
-          <p className="text-sm text-muted-foreground">
-            Manage your applications and monitor live rollouts
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Manage applications, encrypted environment secrets, and live
+            rollouts
           </p>
         </div>
         <div className="flex gap-2 items-center">
@@ -90,7 +119,9 @@ const Projects = () => {
             }}
           >
             <RotateCcwIcon
-              className={`mr-1.5 h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`}
+              className={`mr-1.5 h-3.5 w-3.5 ${
+                isRefetching ? "animate-spin" : ""
+              }`}
             />
             Refresh
           </Button>
@@ -106,6 +137,46 @@ const Projects = () => {
         </div>
       </div>
 
+      {/* Search & Status Filter Bar */}
+      {projects.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+            <TextField
+              aria-label="Search projects"
+              value={searchQuery}
+              onChange={setSearchQuery}
+            >
+              <Input
+                variant="secondary"
+                placeholder="Search by name, repo, or stack..."
+                className="pl-9"
+              />
+            </TextField>
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "live", label: "Live" },
+                { id: "deploying", label: "Deploying" },
+                { id: "offline", label: "Offline" },
+              ] as { id: FilterTab; label: string }[]
+            ).map((tab) => (
+              <Button
+                key={tab.id}
+                size="sm"
+                variant={filter === tab.id ? "primary" : "secondary"}
+                onClick={() => setFilter(tab.id)}
+              >
+                {tab.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Empty State */}
       {projects.length === 0 ? (
         <Card className="p-12 flex flex-col items-center justify-center text-center border-dashed">
@@ -114,8 +185,8 @@ const Projects = () => {
           </div>
           <h2 className="text-lg font-semibold">No projects yet</h2>
           <p className="text-sm text-muted-foreground max-w-sm mt-1 mb-5">
-            Connect a GitHub repository to build and deploy your first
-            application.
+            Select a stack and connect a public GitHub repository to deploy your
+            first application.
           </p>
           <Button
             onClick={() => {
@@ -126,10 +197,17 @@ const Projects = () => {
             Create Project
           </Button>
         </Card>
+      ) : filteredProjects.length === 0 ? (
+        <Card className="p-10 text-center space-y-2 border-dashed">
+          <p className="text-sm font-medium">No matching projects</p>
+          <p className="text-xs text-muted-foreground">
+            Try clearing your search or switching the status filter.
+          </p>
+        </Card>
       ) : (
         /* Projects Grid */
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {projects.map((project) => {
+          {filteredProjects.map((project) => {
             const isLive = Boolean(project.activeDeploymentId);
             const latestStatus = project.latestStatus ?? project.status;
             const hasNewerDeploy =
@@ -160,18 +238,20 @@ const Projects = () => {
                 className="p-5 flex flex-col justify-between gap-4 hover:border-primary/40 transition-colors"
               >
                 <Card.Header className="flex flex-row items-start justify-between gap-2 p-0">
-                  <div className="min-w-0">
-                    <Link
-                      href={`/dashboard/projects/${project.id}`}
-                      className="font-semibold text-base hover:text-primary transition-colors truncate block"
-                    >
-                      {project.name}
-                    </Link>
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/dashboard/projects/${project.id}`}
+                        className="font-semibold text-base hover:text-primary transition-colors truncate"
+                      >
+                        {project.name}
+                      </Link>
+                    </div>
                     <a
                       href={project.repoUrl.replace(/\.git$/, "")}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mt-1 max-w-full"
+                      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground max-w-full"
                     >
                       <GitBranch className="h-3.5 w-3.5 shrink-0" />
                       <span className="truncate">
@@ -204,6 +284,12 @@ const Projects = () => {
                         </span>
                       </Chip>
                     )}
+
+                    {project.needsRedeploy && !newerInProgress && (
+                      <Chip size="sm" variant="soft" color="warning">
+                        Env changed
+                      </Chip>
+                    )}
                   </div>
                 </Card.Header>
 
@@ -211,7 +297,7 @@ const Projects = () => {
                   <div className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 gap-2">
                     <span className="flex items-center gap-1.5 shrink-0">
                       <Globe className="h-3.5 w-3.5" />
-                      Status
+                      Endpoint
                     </span>
                     {liveUrl ? (
                       <div className="flex items-center gap-2">
@@ -255,16 +341,25 @@ const Projects = () => {
                 </Card.Content>
 
                 <Card.Footer className="flex items-center justify-between border-t p-0 pt-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" />
-                    {formatDate(project.createdAt)}
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5" />
+                      {formatDate(project.createdAt)}
+                    </span>
+                    <Link
+                      href={`/dashboard/projects/${project.id}/environment`}
+                      className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      Env{project.envCount ? ` (${project.envCount})` : ""}
+                    </Link>
+                  </div>
 
                   <Link
                     href={`/dashboard/projects/${project.id}`}
                     className="font-medium text-foreground hover:text-primary transition-colors"
                   >
-                    Manage →
+                    Overview →
                   </Link>
                 </Card.Footer>
               </Card>

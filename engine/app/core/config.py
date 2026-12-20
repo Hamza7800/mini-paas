@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     BASE_DOMAIN: str = "localhost"
     CONTAINER_BOOT_TIMEOUT_SECONDS: int = 900
     BUILD_TIMEOUT_SECONDS: int = 1200
+    ENV_ENCRYPTION_KEY: str = "minipaas-dev-aes-256-gcm-master-key-change-in-prod"
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

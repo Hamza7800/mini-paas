@@ -2,180 +2,71 @@
 
 import * as React from "react";
 import {
-    IconCamera,
-    IconChartBar,
-    IconContainer,
-    IconDashboard,
-    IconDatabase,
-    IconFileAi,
-    IconFileDescription,
-    IconFileWord,
-    IconFolder,
-    IconHelp,
-    IconInnerShadowTop,
-    IconListDetails,
-    IconReport,
-    IconSearch,
-    IconSettings,
-    IconUsers,
+  IconContainer,
+  IconDashboard,
+  IconFolder,
 } from "@tabler/icons-react";
+import { useRouter } from "nextjs-toploader/app";
 
 import {
-    Sidebar,
-    SidebarContent,
-    SidebarFooter,
-    SidebarHeader,
-    SidebarMenu,
-    SidebarMenuButton,
-    SidebarMenuItem,
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import {NavMain} from "@/app/(protected)/dashboard/_components/nav-main";
-import {NavDocuments} from "@/app/(protected)/dashboard/_components/nav-documents";
-import {NavSecondary} from "@/app/(protected)/dashboard/_components/nav-secondary";
-import {NavUser} from "@/app/(protected)/dashboard/_components/nav-user";
-import {useRouter} from "nextjs-toploader/app";
-import {authClient} from "@/server/better-auth/auth-client";
+import {
+  NavItem,
+  NavMain,
+} from "@/app/(protected)/dashboard/_components/nav-main";
+import { NavUser } from "@/app/(protected)/dashboard/_components/nav-user";
+import { authClient } from "@/server/better-auth/auth-client";
 
-const data = {
-    navMain: [
-        {
-            title: "Dashboard",
-            url: "/",
-            icon: IconDashboard,
-        },
-        // {
-        //     title: "Lifecycle",
-        //     url: "#",
-        //     icon: IconListDetails,
-        // },
-        // {
-        //     title: "Analytics",
-        //     url: "#",
-        //     icon: IconChartBar,
-        // },
-        {
-            title: "Projects",
-            url: "/projects",
-            icon: IconFolder,
-        },
-        // {
-        //     title: "Team",
-        //     url: "#",
-        //     icon: IconUsers,
-        // },
-    ],
-    // navClouds: [
-    //     {
-    //         title: "Capture",
-    //         icon: IconCamera,
-    //         isActive: true,
-    //         url: "#",
-    //         items: [
-    //             {
-    //                 title: "Active Proposals",
-    //                 url: "#",
-    //             },
-    //             {
-    //                 title: "Archived",
-    //                 url: "#",
-    //             },
-    //         ],
-    //     },
-    //     {
-    //         title: "Proposal",
-    //         icon: IconFileDescription,
-    //         url: "#",
-    //         items: [
-    //             {
-    //                 title: "Active Proposals",
-    //                 url: "#",
-    //             },
-    //             {
-    //                 title: "Archived",
-    //                 url: "#",
-    //             },
-    //         ],
-    //     },
-    //     {
-    //         title: "Prompts",
-    //         icon: IconFileAi,
-    //         url: "#",
-    //         items: [
-    //             {
-    //                 title: "Active Proposals",
-    //                 url: "#",
-    //             },
-    //             {
-    //                 title: "Archived",
-    //                 url: "#",
-    //             },
-    //         ],
-    //     },
-    // ],
-    // navSecondary: [
-    //     {
-    //         title: "Settings",
-    //         url: "#",
-    //         icon: IconSettings,
-    //     },
-    //     {
-    //         title: "Get Help",
-    //         url: "#",
-    //         icon: IconHelp,
-    //     },
-    //     {
-    //         title: "Search",
-    //         url: "#",
-    //         icon: IconSearch,
-    //     },
-    // ],
-    // documents: [
-    //     {
-    //         name: "Data Library",
-    //         url: "#",
-    //         icon: IconDatabase,
-    //     },
-    //     {
-    //         name: "Reports",
-    //         url: "#",
-    //         icon: IconReport,
-    //     },
-    //     {
-    //         name: "Word Assistant",
-    //         url: "#",
-    //         icon: IconFileWord,
-    //     },
-    // ],
-};
+const navItems: NavItem[] = [
+  {
+    title: "Overview",
+    url: "/dashboard",
+    icon: IconDashboard,
+    exact: true,
+  },
+  {
+    title: "Projects",
+    url: "/dashboard/projects",
+    icon: IconFolder,
+  },
+];
 
-export function AppSidebar({...props}: React.ComponentProps<typeof Sidebar>) {
-    const {data: userData, isPending} = authClient.useSession()
-    const router = useRouter();
+export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+  const { data: userData, isPending } = authClient.useSession();
+  const router = useRouter();
 
-    return (
-        <Sidebar collapsible="offcanvas" {...props}>
-            <SidebarHeader>
-                <SidebarMenu>
-                    <SidebarMenuItem className="">
-                        <SidebarMenuButton
-                            onClick={() => router.push("/dashboard")}
-                            className=" data-[slot=sidebar-menu-button]:p-1.5! "
-                        >
-                            <IconContainer className="size-5!"/>
-                            <span className="text-base font-semibold">Mini PaaS.</span>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                </SidebarMenu>
-            </SidebarHeader>
-            <SidebarContent>
-                <NavMain items={data.navMain}/>
-                {/*<NavDocuments items={data.documents} />*/}
-                {/*<NavSecondary items={data.navSecondary} className="mt-auto" />*/}
-            </SidebarContent>
-            {(userData?.user && !isPending) &&
-                <SidebarFooter>
-                    <NavUser user={userData?.user}/>
-                </SidebarFooter>}
-        </Sidebar>
-    );
+  return (
+    <Sidebar collapsible="offcanvas" {...props}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={() => router.push("/dashboard")}
+              className="data-[slot=sidebar-menu-button]:p-1.5!"
+            >
+              <IconContainer className="size-5! text-primary" />
+              <span className="text-base font-semibold tracking-tight">
+                Mini-PaaS
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
+      <SidebarContent>
+        <NavMain items={navItems} />
+      </SidebarContent>
+      {userData?.user && !isPending && (
+        <SidebarFooter>
+          <NavUser user={userData.user} />
+        </SidebarFooter>
+      )}
+    </Sidebar>
+  );
 }

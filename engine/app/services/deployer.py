@@ -33,11 +33,16 @@ from app.clients.docker_engine import (
     write_traefik_route,
 )
 from app.core.config import settings
-from app.core.redis_keys import build_queue_key
+from app.core.redis_keys import (
+    build_queue_key,
+    deployment_build_logs_key,
+    deployment_events_key,
+)
 from app.db.session import SessionLocal
 from app.models.deployments import Deployment, DeploymentStatus
 from app.models.project import Project
 from app.schemas.project import ProjectCreateRequest
+from app.services.env_vars import get_decrypted_project_env_dict
 from app.services.events import publish_deployment_status
 
 logger = logging.getLogger(__name__)
@@ -240,6 +245,14 @@ def _serialize_project_summary(proj: Project) -> dict:
     if active_dep and not subdomain:
         subdomain = build_project_subdomain(str(proj.id))
 
+    baseline_dep = active_dep or latest_dep
+    needs_redeploy = bool(
+        baseline_dep
+        and proj.env_updated_at
+        and proj.env_updated_at > baseline_dep.created_at
+    )
+    env_count = len(proj.env_vars) if proj.env_vars is not None else 0
+
     return {
         "id": str(proj.id),
         "name": proj.name,
@@ -254,6 +267,8 @@ def _serialize_project_summary(proj: Project) -> dict:
         "latestDeploymentId": str(tracked_dep.id) if tracked_dep else None,
         "latestStatus": tracked_status,
         "status": primary_status,
+        "needsRedeploy": needs_redeploy,
+        "envCount": env_count,
         "hostPort": (
             active_dep.host_port
             if active_dep and active_dep.host_port
@@ -266,7 +281,7 @@ def list_projects(user_id: str, db: Session) -> list[dict]:
     stmt = (
         select(Project)
         .where(Project.user_id == user_id)
-        .options(selectinload(Project.deployments))
+        .options(selectinload(Project.deployments), selectinload(Project.env_vars))
         .order_by(Project.created_at.desc())
     )
     user_projects = db.scalars(stmt).all()
@@ -279,7 +294,7 @@ def get_project_detail(
     stmt = (
         select(Project)
         .where(Project.id == project_id)
-        .options(selectinload(Project.deployments))
+        .options(selectinload(Project.deployments), selectinload(Project.env_vars))
     )
     project = db.scalar(stmt)
     if not project:
@@ -468,6 +483,13 @@ def build_and_run(
     if resolved_user_id:
         labels["io.minipaas.user_id"] = str(resolved_user_id)
 
+    user_env = get_decrypted_project_env_dict(str(project_id))
+    container_env = {
+        **user_env,
+        "PORT": str(normalized_port),
+        "HOST": "0.0.0.0",
+    }
+
     container = None
     try:
         try:
@@ -491,6 +513,7 @@ def build_and_run(
             detach=True,
             runtime="runsc",
             network=network_name,
+            environment=container_env,
             # Resource limits
             mem_limit="512m",
             memswap_limit="512m",
@@ -1122,4 +1145,323 @@ def redeploy_deployment(
         "id": str(created["id"]),
         "project_id": str(project.id),
         "status": str(created["status"]),
+    }
+
+
+def rollback_deployment(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+) -> dict[str, str | bool]:
+    """
+    One-Click Rollback (WIC-8):
+    Keeps current live deployment serving traffic while booting the target stopped container
+    (recreating from its local image if project env vars changed since it was built),
+    then performs an atomic zero-downtime Traefik cutover once healthy.
+    """
+    deployment, project = _require_owned_deployment(deployment_id, user_id, db)
+
+    if project.active_deployment_id == str(deployment.id) and deployment.status in LIVE_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This deployment is already the active live version.",
+        )
+
+    other_in_progress = db.scalar(
+        select(Deployment).where(
+            Deployment.project_id == project.id,
+            Deployment.status.in_(list(IN_PROGRESS_STATUSES)),
+        )
+    )
+    if other_in_progress:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wait for the in-progress deployment to finish before rolling back.",
+        )
+
+    normalized_port = normalize_port(deployment.host_port or project.internal_port)
+    env_changed_since_build = bool(
+        project.env_updated_at and project.env_updated_at > deployment.created_at
+    )
+
+    # If env vars changed since this rollback target was created and its local image still exists,
+    # recreate its container with the updated decrypted environment before starting health checks.
+    if env_changed_since_build and deployment.image_tag:
+        try:
+            docker_client.images.get(deployment.image_tag)
+            short_id = str(deployment.id).replace("-", "")[:12]
+            network_name = f"minipaas-deploy-{short_id}"
+            container_name = (
+                deployment.container_name
+                or f"minipaas-app-rollback-{short_id}"
+            )
+            labels = {
+                "io.minipaas.project_id": str(project.id),
+                "io.minipaas.deployment_id": str(deployment.id),
+                "io.minipaas.user_id": str(project.user_id),
+            }
+
+            old_container = _find_managed_container(docker_client, deployment, user_id)
+            if old_container is not None:
+                old_container.remove(force=True)
+
+            try:
+                docker_client.networks.get(network_name)
+            except NotFound:
+                docker_client.networks.create(
+                    name=network_name, driver="bridge", labels=labels
+                )
+
+            user_env = get_decrypted_project_env_dict(str(project.id))
+            container_env = {
+                **user_env,
+                "PORT": str(normalized_port),
+                "HOST": "0.0.0.0",
+            }
+            recreated = docker_client.containers.create(
+                deployment.image_tag,
+                name=container_name,
+                runtime="runsc",
+                network=network_name,
+                environment=container_env,
+                mem_limit="512m",
+                memswap_limit="512m",
+                nano_cpus=500_000_000,
+                pids_limit=100,
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
+                privileged=False,
+                labels=labels,
+                healthcheck=build_health_check(normalized_port),
+            )
+            deployment.container_id = recreated.id
+            deployment.container_name = container_name
+            db.commit()
+        except NotFound:
+            pass
+
+    return start_or_restart_deployment(
+        deployment_id=deployment_id,
+        user_id=user_id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+        restart_if_running=False,
+    )
+
+
+def save_deployment_build_logs(deployment_id: str, logs_text: str) -> None:
+    """Persist build output to Postgres (capped to last 200 KB)."""
+    dep_uuid = uuid.UUID(str(deployment_id))
+    capped = logs_text[-200_000:] if len(logs_text) > 200_000 else logs_text
+    with SessionLocal() as db:
+        dep = db.get(Deployment, dep_uuid)
+        if not dep:
+            return
+        dep.build_logs = capped
+        dep.updated_at = datetime.now(timezone.utc)
+        db.commit()
+
+
+def get_deployment_logs(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    kind: str,
+    tail: int,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+) -> dict:
+    deployment, _ = _require_owned_deployment(deployment_id, user_id, db)
+    safe_tail = max(20, min(tail, 2500))
+    dep_status = deployment.status.value if deployment.status else "queued"
+
+    if kind == "runtime":
+        container = _find_managed_container(docker_client, deployment, user_id)
+        if container is None:
+            return {
+                "kind": "runtime",
+                "logs": "",
+                "status": dep_status,
+                "containerStatus": None,
+                "available": False,
+            }
+        try:
+            container.reload()
+            raw_logs = container.logs(
+                stdout=True,
+                stderr=True,
+                timestamps=True,
+                tail=safe_tail,
+            ).decode("utf-8", errors="replace")
+            return {
+                "kind": "runtime",
+                "logs": raw_logs,
+                "status": dep_status,
+                "containerStatus": container.status,
+                "available": True,
+            }
+        except APIError as err:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Unable to read runtime logs: {err.explanation or err}",
+            ) from err
+
+    # Default: kind == "build"
+    logs_key = deployment_build_logs_key(str(deployment.id))
+    redis_lines: list[str] = []
+    try:
+        raw_items = redis_client.lrange(logs_key, -safe_tail, -1)
+        if raw_items:
+            redis_lines = [
+                item.decode("utf-8", errors="replace")
+                if isinstance(item, bytes)
+                else str(item)
+                for item in raw_items
+            ]
+    except Exception:
+        redis_lines = []
+
+    if redis_lines:
+        build_text = "\n".join(redis_lines)
+    else:
+        saved = deployment.build_logs or ""
+        if saved:
+            split_lines = saved.splitlines()
+            build_text = "\n".join(split_lines[-safe_tail:])
+        else:
+            build_text = ""
+
+    return {
+        "kind": "build",
+        "logs": build_text,
+        "status": dep_status,
+        "containerStatus": None,
+        "available": bool(build_text),
+    }
+
+
+def delete_deployment(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+) -> dict[str, str]:
+    deployment, project = _require_owned_deployment(deployment_id, user_id, db)
+
+    if deployment.status in IN_PROGRESS_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete a deployment while it is building or booting.",
+        )
+
+    is_active = (
+        project.active_deployment_id == str(deployment.id)
+        or (project.active_deployment_id is None and deployment.status in LIVE_STATUSES)
+    )
+
+    cleanup_deployment_resources(
+        docker_client=docker_client,
+        container_id_or_name=deployment.container_id or deployment.container_name,
+        deployment_id=str(deployment.id),
+        project_id=str(project.id),
+        remove_route=is_active,
+        remove_image=True,
+    )
+
+    try:
+        redis_client.delete(
+            deployment_events_key(str(deployment.id)),
+            deployment_build_logs_key(str(deployment.id)),
+        )
+    except Exception:
+        pass
+
+    deleted_id = str(deployment.id)
+    proj_id_str = str(project.id)
+
+    if is_active:
+        project.active_deployment_id = None
+        project.updated_at = datetime.now(timezone.utc)
+
+    db.delete(deployment)
+    db.commit()
+
+    return {
+        "id": deleted_id,
+        "project_id": proj_id_str,
+        "status": "deleted",
+    }
+
+
+def delete_project(
+    project_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+) -> dict[str, str]:
+    project = _require_owned_project(project_id, user_id, db)
+    proj_id_str = str(project.id)
+
+    deployments_list = list(
+        db.scalars(
+            select(Deployment).where(Deployment.project_id == project.id)
+        ).all()
+    )
+    if any(d.status in IN_PROGRESS_STATUSES for d in deployments_list):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wait for the active deployment build to finish before deleting this project.",
+        )
+
+    # 1. Remove Traefik dynamic YAML route first
+    remove_traefik_route(proj_id_str)
+
+    # 2. Clean up every recorded deployment's container, image, Traefik attachment, and bridge network
+    for dep in deployments_list:
+        cleanup_deployment_resources(
+            docker_client=docker_client,
+            container_id_or_name=dep.container_id or dep.container_name,
+            deployment_id=str(dep.id),
+            project_id=proj_id_str,
+            remove_route=False,
+            remove_image=True,
+        )
+        try:
+            redis_client.delete(
+                deployment_events_key(str(dep.id)),
+                deployment_build_logs_key(str(dep.id)),
+            )
+        except Exception:
+            pass
+
+    # 3. Sweep any stray containers or networks labeled with io.minipaas.project_id
+    try:
+        labeled_containers = docker_client.containers.list(
+            all=True,
+            filters={"label": f"io.minipaas.project_id={proj_id_str}"},
+        )
+        for c in labeled_containers:
+            cleanup_deployment_resources(
+                docker_client=docker_client,
+                container_id_or_name=c.id,
+                deployment_id=(c.labels or {}).get("io.minipaas.deployment_id"),
+                project_id=proj_id_str,
+                remove_route=False,
+                remove_image=True,
+            )
+    except Exception as err:
+        logger.warning("Stray container cleanup warning for project %s: %s", proj_id_str, err)
+
+    # 4. Delete project from Postgres (ON DELETE CASCADE removes deployments & env_vars)
+    db.delete(project)
+    db.commit()
+
+    return {
+        "id": proj_id_str,
+        "status": "deleted",
     }

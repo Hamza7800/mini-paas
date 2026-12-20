@@ -7,6 +7,7 @@ import {
     pgTableCreator,
     text,
     timestamp,
+    uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
 import {relations} from "drizzle-orm";
@@ -149,6 +150,7 @@ export const deployments = createTable("deployments", {
     containerName: text("container_name"),
     containerId: text("container_id"),
     hostPort: integer("host_port"),
+    buildLogs: text("build_logs"),
     createdAt,
     updatedAt,
 });
@@ -164,6 +166,26 @@ export const projects = createTable("projects", {
     stack: text("stack").default("node").notNull(),
     internalPort: integer("internal_port").default(3000).notNull(),
     subdomain: text("subdomain").unique(),
+    envUpdatedAt: timestamp("env_updated_at", {withTimezone: true}),
     createdAt,
     updatedAt,
 });
+
+export const envVars = createTable(
+    "env_vars",
+    {
+        id: uuid("id").primaryKey().defaultRandom(),
+        projectId: uuid("project_id")
+            .references(() => projects.id, {onDelete: "cascade"})
+            .notNull(),
+        key: text("key").notNull(),
+        value: text("value").notNull(), // AES-256-GCM encrypted at rest
+        isSecret: boolean("is_secret").default(true).notNull(),
+        createdAt,
+        updatedAt,
+    },
+    (table) => [
+        uniqueIndex("env_vars_project_key_idx").on(table.projectId, table.key),
+        index("env_vars_project_idx").on(table.projectId),
+    ]
+);

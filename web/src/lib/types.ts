@@ -63,7 +63,7 @@ export interface NewDeploymentData {
   status: DeploymentStatus;
 }
 
-// Response data from POST /deployments/{id}/{stop,start,restart}
+// Response data from POST /deployments/{id}/{stop,start,restart,rollback}
 export interface DeploymentActionResult {
   id: string;
   project_id: string;
@@ -76,6 +76,28 @@ export interface RedeployResult {
   id: string;
   project_id: string;
   status: DeploymentStatus;
+}
+
+// Response data from DELETE /deployments/{id}
+export interface DeploymentDeleteResult {
+  id: string;
+  project_id: string;
+  status: string;
+}
+
+// Response data from DELETE /projects/{id}
+export interface ProjectDeleteResult {
+  id: string;
+  status: string;
+}
+
+// Response data from GET /deployments/{id}/logs
+export interface DeploymentLogsData {
+  kind: "build" | "runtime";
+  logs: string;
+  status: DeploymentStatus;
+  containerStatus: string | null;
+  available: boolean;
 }
 
 // Item returned by GET /projects and GET /projects/{project_id}/detail
@@ -93,6 +115,8 @@ export interface ProjectSummary {
   latestDeploymentId: string | null;
   latestStatus: DeploymentStatus | null;
   status: DeploymentStatus | null;
+  needsRedeploy?: boolean;
+  envCount?: number;
   hostPort: number | null;
 }
 
@@ -128,4 +152,39 @@ export interface DeploymentDetail {
   project_live_url: string | null;
   created_at: string;
   updated_at: string | null;
+}
+
+// Environment Variables types
+export interface EnvVarItem {
+  id: string;
+  projectId: string;
+  key: string;
+  maskedValue: string;
+  isSecret: boolean;
+  createdAt: string;
+  updatedAt: string | null;
+}
+
+export interface EnvVarListData {
+  items: EnvVarItem[];
+  needsRedeploy: boolean;
+  hasDeployments: boolean;
+}
+
+export interface EnvVarDeleteData {
+  id: string;
+  needsRedeploy: boolean;
+  hasDeployments: boolean;
+}
+
+export interface EnvVarRevealData {
+  id: string;
+  key: string;
+  value: string;
+}
+
+export interface EnvVarInput {
+  key: string;
+  value: string;
+  isSecret: boolean;
 }

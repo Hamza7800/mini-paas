@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel
 
 
@@ -35,3 +37,17 @@ class RedeployResult(BaseModel):
     id: str
     project_id: str
     status: str
+
+
+class DeploymentDeleteResult(BaseModel):
+    id: str
+    project_id: str
+    status: str
+
+
+class DeploymentLogsData(BaseModel):
+    kind: Literal["build", "runtime"]
+    logs: str
+    status: str
+    containerStatus: str | None = None
+    available: bool

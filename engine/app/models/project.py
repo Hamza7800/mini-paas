@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from app.models.deployments import Deployment
+    from app.models.env_var import EnvVar
 
 
 class Project(Base):
@@ -43,6 +44,11 @@ class Project(Base):
         nullable=True,
         unique=True,
     )
+    env_updated_at: Mapped[datetime | None] = mapped_column(
+        "env_updated_at",
+        DateTime(timezone=True),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         DateTime(timezone=True),
@@ -57,4 +63,9 @@ class Project(Base):
         nullable=True,
     )
 
-    deployments: Mapped[list["Deployment"]] = relationship(back_populates="project")
+    deployments: Mapped[list["Deployment"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+    env_vars: Mapped[list["EnvVar"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )

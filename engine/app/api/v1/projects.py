@@ -1,16 +1,18 @@
 import uuid
 
+import docker
 from fastapi import APIRouter, Body, Depends, HTTPException, status
 import redis
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_redis
+from app.api.deps import get_current_user, get_db, get_docker, get_redis
 from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.schemas.deployment import NewDeploy, NewDeployRequest
 from app.schemas.project import (
     ProjectCreateRequest,
     ProjectData,
+    ProjectDeleteResult,
     ProjectDeps,
     ProjectSchema,
 )
@@ -19,7 +21,9 @@ from app.services import deployer
 router = APIRouter()
 
 
-@router.post("", response_model=ApiResponse[ProjectData], status_code=status.HTTP_201_CREATED)
+@router.post(
+    "", response_model=ApiResponse[ProjectData], status_code=status.HTTP_201_CREATED
+)
 def create_project(
     payload: ProjectCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -122,4 +126,26 @@ def project_new_deployment(
             "id": str(deployment["id"]),
             "status": str(deployment["status"]),
         },
+    }
+
+
+@router.delete("/{project_id}", response_model=ApiResponse[ProjectDeleteResult])
+def delete_project_route(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+):
+    result = deployer.delete_project(
+        project_id=project_id,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Project and all associated containers deleted",
+        "data": result,
     }

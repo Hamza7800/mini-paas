@@ -2,10 +2,17 @@ import api from "@/lib/api-helper";
 import {
   ApiResponse,
   DeploymentActionResult,
+  DeploymentDeleteResult,
   DeploymentDetail,
   DeploymentItem,
+  DeploymentLogsData,
+  EnvVarDeleteData,
+  EnvVarInput,
+  EnvVarListData,
+  EnvVarRevealData,
   NewDeploymentData,
   ProjectCreateData,
+  ProjectDeleteResult,
   ProjectStack,
   ProjectSummary,
   RedeployResult,
@@ -34,6 +41,11 @@ export const projectApi = {
       `/projects/${projectId}/new-deployment`,
       values ?? {}
     ),
+
+  delete: (projectId: string) =>
+    api.delete<never, ApiResponse<ProjectDeleteResult>>(
+      `/projects/${projectId}`
+    ),
 };
 
 export const deploymentApi = {
@@ -57,4 +69,56 @@ export const deploymentApi = {
 
   redeploy: (id: string) =>
     api.post<never, ApiResponse<RedeployResult>>(`/deployments/${id}/redeploy`),
+
+  rollback: (id: string) =>
+    api.post<never, ApiResponse<DeploymentActionResult>>(
+      `/deployments/${id}/rollback`
+    ),
+
+  delete: (id: string) =>
+    api.delete<never, ApiResponse<DeploymentDeleteResult>>(
+      `/deployments/${id}`
+    ),
+
+  getLogs: (id: string, kind: "build" | "runtime", tail = 500) =>
+    api.get<never, ApiResponse<DeploymentLogsData>>(
+      `/deployments/${id}/logs?kind=${kind}&tail=${tail}`
+    ),
+};
+
+export const envVarApi = {
+  list: (projectId: string) =>
+    api.get<never, ApiResponse<EnvVarListData>>(`/projects/${projectId}/env`),
+
+  create: (projectId: string, payload: EnvVarInput) =>
+    api.post<never, ApiResponse<EnvVarListData>>(
+      `/projects/${projectId}/env`,
+      payload
+    ),
+
+  bulkUpsert: (projectId: string, items: EnvVarInput[]) =>
+    api.post<never, ApiResponse<EnvVarListData>>(
+      `/projects/${projectId}/env/bulk`,
+      { items }
+    ),
+
+  reveal: (projectId: string, envId: string) =>
+    api.get<never, ApiResponse<EnvVarRevealData>>(
+      `/projects/${projectId}/env/${envId}/reveal`
+    ),
+
+  update: (
+    projectId: string,
+    envId: string,
+    payload: { key?: string; value?: string; isSecret?: boolean }
+  ) =>
+    api.patch<never, ApiResponse<EnvVarListData>>(
+      `/projects/${projectId}/env/${envId}`,
+      payload
+    ),
+
+  delete: (projectId: string, envId: string) =>
+    api.delete<never, ApiResponse<EnvVarDeleteData>>(
+      `/projects/${projectId}/env/${envId}`
+    ),
 };

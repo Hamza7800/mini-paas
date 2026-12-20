@@ -22,6 +22,7 @@ interface DeploymentSsePayload {
   deployment_id?: string;
   status?: string;
   message?: string;
+  line?: string;
 }
 
 export function useDeploymentEvents(
@@ -32,6 +33,7 @@ export function useDeploymentEvents(
   const queryClient = useQueryClient();
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
   const [liveMessage, setLiveMessage] = useState<string | null>(null);
+  const [streamedBuildLines, setStreamedBuildLines] = useState<string[]>([]);
   const [streamOpen, setStreamOpen] = useState(false);
 
   const shouldConnect = Boolean(enabled && !isPending && deploymentId);
@@ -62,77 +64,100 @@ export function useDeploymentEvents(
 
           let shouldReconnectWithFreshToken = false;
 
-          await fetchEventSource(`${baseUrl}/deployments/${deploymentId}/events`, {
-            method: "GET",
-            headers: {
-              Authorization: `Bearer ${token}`,
-              Accept: "text/event-stream",
-            },
-            signal: controller.signal,
-            openWhenHidden: true,
+          await fetchEventSource(
+            `${baseUrl}/deployments/${deploymentId}/events`,
+            {
+              method: "GET",
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "text/event-stream",
+              },
+              signal: controller.signal,
+              openWhenHidden: true,
 
-            async onopen(response) {
-              const contentType = response.headers.get("content-type") ?? "";
+              async onopen(response) {
+                const contentType = response.headers.get("content-type") ?? "";
 
-              if (response.ok && contentType.includes("text/event-stream")) {
-                setStreamOpen(true);
-                return;
-              }
+                if (response.ok && contentType.includes("text/event-stream")) {
+                  setStreamOpen(true);
+                  return;
+                }
 
-              if (response.status === 401) {
-                clearCachedToken();
-                shouldReconnectWithFreshToken = true;
-                throw new Error("Token expired; refreshing token for SSE");
-              }
+                if (response.status === 401) {
+                  clearCachedToken();
+                  shouldReconnectWithFreshToken = true;
+                  throw new Error("Token expired; refreshing token for SSE");
+                }
 
-              fatalError = [403, 404].includes(response.status);
-              const body = await response.text();
-              throw new Error(`SSE connection failed: ${response.status} ${body}`);
-            },
+                fatalError = [403, 404].includes(response.status);
+                const body = await response.text();
+                throw new Error(
+                  `SSE connection failed: ${response.status} ${body}`
+                );
+              },
 
-            onmessage(message) {
-              if (message.event !== "deployment" || !message.data) return;
+              onmessage(message) {
+                if (message.event !== "deployment" || !message.data) return;
 
-              const eventData = JSON.parse(message.data) as DeploymentSsePayload;
-              if (eventData.status) {
-                setLiveStatus(eventData.status.toLowerCase());
-              }
-              if (eventData.message) {
-                setLiveMessage(eventData.message);
-              }
+                const eventData = JSON.parse(
+                  message.data
+                ) as DeploymentSsePayload;
 
-              // Refresh every view immediately on EVERY lifecycle step (cloning -> building -> deploying -> running/failed)
-              void queryClient.invalidateQueries({
-                queryKey: ["deployment-details", deploymentId],
-              });
-              void queryClient.invalidateQueries({
-                queryKey: ["project-deployments"],
-              });
-              void queryClient.invalidateQueries({
-                queryKey: ["project-detail"],
-              });
-              void queryClient.invalidateQueries({
-                queryKey: ["user-projects"],
-              });
+                // Live build log line: append directly without spamming query invalidation
+                if (eventData.type === "build_log") {
+                  const line = eventData.line;
+                  if (line) {
+                    setStreamedBuildLines((prev) => {
+                      const next = [...prev, line];
+                      return next.length > 2500 ? next.slice(-2500) : next;
+                    });
+                  }
+                  return;
+                }
 
-              const normalized = eventData.status?.toUpperCase() ?? "";
-              if (TERMINAL_STATUSES.has(normalized)) {
+                if (eventData.status) {
+                  setLiveStatus(eventData.status.toLowerCase());
+                }
+                if (eventData.message) {
+                  setLiveMessage(eventData.message);
+                }
+
+                // Refresh caches on lifecycle transitions
+                void queryClient.invalidateQueries({
+                  queryKey: ["deployment-details", deploymentId],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["deployment-logs", deploymentId, "build"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["project-deployments"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["project-detail"],
+                });
+                void queryClient.invalidateQueries({
+                  queryKey: ["user-projects"],
+                });
+
+                const normalized = eventData.status?.toUpperCase() ?? "";
+                if (TERMINAL_STATUSES.has(normalized)) {
+                  setStreamOpen(false);
+                  controller.abort();
+                }
+              },
+
+              onclose() {
                 setStreamOpen(false);
-                controller.abort();
-              }
-            },
+              },
 
-            onclose() {
-              setStreamOpen(false);
-            },
-
-            onerror(error) {
-              setStreamOpen(false);
-              if (fatalError || shouldReconnectWithFreshToken) {
-                throw error;
-              }
-            },
-          });
+              onerror(error) {
+                setStreamOpen(false);
+                if (fatalError || shouldReconnectWithFreshToken) {
+                  throw error;
+                }
+              },
+            }
+          );
 
           if (!shouldReconnectWithFreshToken) {
             break;
@@ -157,6 +182,7 @@ export function useDeploymentEvents(
   return {
     liveStatus,
     liveMessage,
+    streamedBuildLines,
     isConnected: shouldConnect && streamOpen,
   };
 }

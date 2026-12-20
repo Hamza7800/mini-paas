@@ -37,7 +37,14 @@ class ProjectSchema(BaseModel):
     latestDeploymentId: str | None = None
     latestStatus: str | None = None
     status: str | None = None
+    needsRedeploy: bool = False
+    envCount: int = 0
     hostPort: int | None = None
+
+
+class ProjectDeleteResult(BaseModel):
+    id: str
+    status: str
 
 
 class ProjectDeps(BaseModel):

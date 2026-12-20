@@ -1,9 +1,36 @@
 import { authClient } from "@/server/better-auth/auth-client";
 import { deploymentApi, projectApi } from "@/lib/api-services";
 import { isDeploymentInProgress } from "@/lib/types";
-import { project as projectSchema, ProjectSchemaType } from "@/zod-schema/project";
+import {
+  project as projectSchema,
+  ProjectSchemaType,
+} from "@/zod-schema/project";
 import { toast } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+
+function invalidateAllDeploymentCaches(
+  queryClient: QueryClient,
+  projectId?: string
+) {
+  void queryClient.invalidateQueries({ queryKey: ["deployment-details"] });
+  if (projectId) {
+    void queryClient.invalidateQueries({
+      queryKey: ["project-deployments", projectId],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["project-detail", projectId],
+    });
+  } else {
+    void queryClient.invalidateQueries({ queryKey: ["project-deployments"] });
+    void queryClient.invalidateQueries({ queryKey: ["project-detail"] });
+  }
+  void queryClient.invalidateQueries({ queryKey: ["user-projects"] });
+}
 
 export const useProjects = () => {
   const { data, isPending } = authClient.useSession();
@@ -130,19 +157,99 @@ export const useNewDeployment = () => {
       return res.data;
     },
     onSuccess: (_, variables) => {
-      void queryClient.invalidateQueries({
-        queryKey: ["project-deployments", variables.projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["project-detail", variables.projectId],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ["user-projects"],
-      });
-      toast("New deployment queued", { variant: "success" });
+      invalidateAllDeploymentCaches(queryClient, variables.projectId);
+      toast("Redeployment started", { variant: "success" });
     },
     onError: (error: Error) => {
-      toast(error.message || "Unable to create deployment", {
+      toast(error.message || "Unable to trigger deployment", {
+        variant: "danger",
+      });
+    },
+  });
+};
+
+export const useStopDeployment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (deploymentId: string) => {
+      const res = await deploymentApi.stop(deploymentId);
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+      return res;
+    },
+    onSuccess: (res) => {
+      invalidateAllDeploymentCaches(queryClient, res.data.project_id);
+      toast(res.message, { variant: "success" });
+    },
+    onError: (error: Error) => {
+      toast(error.message || "Unable to stop application", {
+        variant: "danger",
+      });
+    },
+  });
+};
+
+export const useStartDeployment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (deploymentId: string) => {
+      const res = await deploymentApi.start(deploymentId);
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+      return res;
+    },
+    onSuccess: (res) => {
+      invalidateAllDeploymentCaches(queryClient, res.data.project_id);
+      toast(res.message, { variant: "success" });
+    },
+    onError: (error: Error) => {
+      toast(error.message || "Unable to start application", {
+        variant: "danger",
+      });
+    },
+  });
+};
+
+export const useRestartDeployment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (deploymentId: string) => {
+      const res = await deploymentApi.restart(deploymentId);
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+      return res;
+    },
+    onSuccess: (res) => {
+      invalidateAllDeploymentCaches(queryClient, res.data.project_id);
+      toast(res.message, { variant: "success" });
+    },
+    onError: (error: Error) => {
+      toast(error.message || "Unable to restart application", {
+        variant: "danger",
+      });
+    },
+  });
+};
+
+export const useRedeployDeployment = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (deploymentId: string) => {
+      const res = await deploymentApi.redeploy(deploymentId);
+      if (!res.success) {
+        throw new Error(res.message);
+      }
+      return res;
+    },
+    onSuccess: (res) => {
+      invalidateAllDeploymentCaches(queryClient, res.data.project_id);
+      toast(res.message, { variant: "success" });
+    },
+    onError: (error: Error) => {
+      toast(error.message || "Unable to redeploy application", {
         variant: "danger",
       });
     },

@@ -1,26 +1,36 @@
 "use client";
 
 import { useDeploymentEvents } from "@/hooks/use-deployment-events";
-import { useDeploymentDetails } from "@/hooks/use-project";
+import {
+  useDeploymentDetails,
+  useRedeployDeployment,
+  useRestartDeployment,
+  useStartDeployment,
+  useStopDeployment,
+} from "@/hooks/use-project";
 import { DeploymentStatus, isDeploymentInProgress } from "@/lib/types";
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip, toast } from "@heroui/react";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Box,
   CheckCircle2,
   Circle,
-  Container,
+  Clock,
+  Copy,
   GitBranch,
   Globe,
-  Layers,
   Loader2,
+  Play,
+  Rocket,
+  RotateCw,
   Server,
   ShieldCheck,
+  Square,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useRouter } from "nextjs-toploader/app";
 
 const statusMap: Record<
   string,
@@ -30,37 +40,32 @@ const statusMap: Record<
     inProgress?: boolean;
   }
 > = {
-  running: { label: "Running", color: "success" },
+  running: { label: "Live", color: "success" },
   active: { label: "Live", color: "success" },
   queued: { label: "Queued", color: "warning", inProgress: true },
-  cloning: { label: "Cloning Repo", color: "accent", inProgress: true },
-  building: { label: "Building Image", color: "accent", inProgress: true },
+  cloning: { label: "Cloning", color: "accent", inProgress: true },
+  building: { label: "Building", color: "accent", inProgress: true },
   deploying: {
-    label: "Booting & Health Check",
+    label: "Booting",
     color: "accent",
     inProgress: true,
   },
   failed: { label: "Failed", color: "danger" },
   crashed: { label: "Crashed", color: "danger" },
   canceled: { label: "Canceled", color: "default" },
-  exited: { label: "Exited", color: "default" },
-  stopped: { label: "Stopped (Retired)", color: "default" },
+  exited: { label: "Stopped", color: "default" },
+  stopped: { label: "Stopped", color: "default" },
 };
 
 const PIPELINE_STEPS: {
   key: DeploymentStatus;
   title: string;
-  subtitle: string;
 }[] = [
-  { key: "queued", title: "Queued", subtitle: "Waiting for build worker" },
-  { key: "cloning", title: "Cloning", subtitle: "Fetching GitHub repo" },
-  { key: "building", title: "Building", subtitle: "Docker BuildKit image" },
-  {
-    key: "deploying",
-    title: "Booting & Health Check",
-    subtitle: "gVisor boot (up to 15m)",
-  },
-  { key: "running", title: "Live", subtitle: "Traefik zero-downtime cutover" },
+  { key: "queued", title: "Queued" },
+  { key: "cloning", title: "Cloning" },
+  { key: "building", title: "Building" },
+  { key: "deploying", title: "Health Check" },
+  { key: "running", title: "Live" },
 ];
 
 function getStepIndex(status: DeploymentStatus): number {
@@ -76,6 +81,7 @@ function getStepIndex(status: DeploymentStatus): number {
     case "running":
     case "active":
     case "stopped":
+    case "exited":
       return 4;
     default:
       return -1;
@@ -88,18 +94,41 @@ function formatRepoSlug(url: string) {
     .replace(/\.git$/, "");
 }
 
+function formatTimestamp(date: Date | string | null) {
+  if (!date) return "—";
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(date));
+}
+
 const DeploymentsDetails = () => {
   const { deploymentId } = useParams<{ deploymentId: string }>();
+  const router = useRouter();
   const { data, isLoading, error } = useDeploymentDetails(deploymentId);
+
+  const stopMutation = useStopDeployment();
+  const startMutation = useStartDeployment();
+  const restartMutation = useRestartDeployment();
+  const redeployMutation = useRedeployDeployment();
 
   const inProgress = isDeploymentInProgress(data?.status);
   const { liveMessage } = useDeploymentEvents(deploymentId, inProgress);
+
+  const isActionBusy =
+    stopMutation.isPending ||
+    startMutation.isPending ||
+    restartMutation.isPending ||
+    redeployMutation.isPending;
 
   if (isLoading) {
     return (
       <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-muted-foreground">
         <Loader2 className="h-7 w-7 animate-spin text-primary" />
-        <p className="text-sm">Fetching live container details...</p>
+        <p className="text-sm">Loading deployment...</p>
       </div>
     );
   }
@@ -126,15 +155,18 @@ const DeploymentsDetails = () => {
   }
 
   const isLive = data.is_active;
+  const isStopped = data.status === "stopped" || data.status === "exited";
+  const isFailed = data.status === "failed" || data.status === "crashed";
+  const canStart = isStopped && data.has_container && !inProgress;
+
   const currentStatus = isLive
-    ? { label: "Live (Serving Traffic)", color: "success" as const }
+    ? { label: "Live", color: "success" as const }
     : (statusMap[data.status] ?? {
         label: data.status,
         color: "default" as const,
       });
 
   const stepIndex = getStepIndex(data.status);
-  const isFailed = data.status === "failed" || data.status === "crashed";
   const hasOtherLiveDeployment =
     !isLive &&
     Boolean(data.active_deployment_id) &&
@@ -142,24 +174,25 @@ const DeploymentsDetails = () => {
     Boolean(data.project_live_url);
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-4 py-8 space-y-6">
+    <div className="w-full max-w-4xl mx-auto px-4 py-8 space-y-6">
       <div>
         <Link
           href={`/dashboard/projects/${data.project_id}`}
           className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to {data.project_name || "Project"}
+          {data.project_name || "Project"}
         </Link>
       </div>
 
-      {/* Header Card */}
-      <Card className="p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Unified Deployment Card */}
+      <Card className="p-6 space-y-6">
+        {/* Header & Controls */}
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div className="space-y-1.5 min-w-0">
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-2xl font-bold tracking-tight truncate">
-                {data.project_name || "Deployment"}
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h1 className="text-2xl font-bold tracking-tight">
+                Deployment #{data.deployment_number}
               </h1>
               <Chip size="sm" variant="soft" color={currentStatus.color}>
                 <span className="flex items-center gap-1.5">
@@ -173,39 +206,136 @@ const DeploymentsDetails = () => {
               </Chip>
             </div>
 
-            {data.repo_url && (
-              <a
-                href={data.repo_url.replace(/\.git$/, "")}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-primary transition-colors"
-              >
-                <GitBranch className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{formatRepoSlug(data.repo_url)}</span>
-                <ArrowUpRight className="h-3 w-3 shrink-0" />
-              </a>
-            )}
+            <p className="text-sm text-muted-foreground">
+              {data.project_name}
+            </p>
           </div>
 
-          {isLive && data.live_url && (
-            <a
-              href={data.live_url}
-              target="_blank"
-              rel="noreferrer"
-              className="shrink-0"
-            >
-              <Button>
-                <Globe className="mr-2 h-4 w-4" />
-                Visit Live App
-                <ArrowUpRight className="ml-1.5 h-4 w-4" />
+          {/* Synced Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isLive && data.live_url && (
+              <a href={data.live_url} target="_blank" rel="noreferrer">
+                <Button size="sm">
+                  <Globe className="mr-1.5 h-3.5 w-3.5" />
+                  Visit App
+                  <ArrowUpRight className="ml-1 h-3.5 w-3.5" />
+                </Button>
+              </a>
+            )}
+
+            {isLive && !inProgress && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  isDisabled={isActionBusy}
+                  onClick={() => {
+                    restartMutation.mutate(data.id, {
+                      onSuccess: () => router.refresh(),
+                    });
+                  }}
+                >
+                  {restartMutation.isPending ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <RotateCw className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Restart
+                </Button>
+
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isDisabled={isActionBusy}
+                  onClick={() => {
+                    stopMutation.mutate(data.id, {
+                      onSuccess: () => router.refresh(),
+                    });
+                  }}
+                >
+                  {stopMutation.isPending ? (
+                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Square className="mr-1.5 h-3.5 w-3.5" />
+                  )}
+                  Stop
+                </Button>
+              </>
+            )}
+
+            {canStart && (
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={isActionBusy}
+                onClick={() => {
+                  startMutation.mutate(data.id, {
+                    onSuccess: () => router.refresh(),
+                  });
+                }}
+              >
+                {startMutation.isPending ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Play className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Start
               </Button>
-            </a>
-          )}
+            )}
+
+            {!inProgress && (
+              <Button
+                size="sm"
+                variant={isLive ? "secondary" : "primary"}
+                isDisabled={isActionBusy}
+                onClick={() => {
+                  redeployMutation.mutate(data.id, {
+                    onSuccess: (res) => {
+                      if (res.data?.id) {
+                        router.push(
+                          `/dashboard/projects/deployments/${res.data.id}`
+                        );
+                      }
+                      router.refresh();
+                    },
+                  });
+                }}
+              >
+                {redeployMutation.isPending ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Rocket className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Redeploy
+              </Button>
+            )}
+          </div>
         </div>
 
-        {/* Live Lifecycle Stepper */}
-        <div className="pt-2 border-t">
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 pt-3">
+        {/* Zero-Downtime Protection Notice (only shown during rollout or failed rollout when another version is live) */}
+        {hasOtherLiveDeployment && data.project_live_url && (inProgress || isFailed) && (
+          <div className="rounded-lg border bg-muted/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-2 text-foreground">
+              <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
+              {inProgress
+                ? "Zero-downtime rollout: your current live app stays online until this build passes health checks."
+                : "Zero-downtime protection: traffic was not switched because this build failed."}
+            </span>
+            <a
+              href={data.project_live_url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline shrink-0"
+            >
+              Open Live App
+              <ArrowUpRight className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        )}
+
+        {/* Compact 5-Step Pipeline */}
+        <div className="space-y-3 pt-4 border-t">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {PIPELINE_STEPS.map((step, idx) => {
               const isCompleted =
                 !isFailed &&
@@ -213,41 +343,36 @@ const DeploymentsDetails = () => {
                   (idx === 4 &&
                     (data.status === "running" ||
                       data.status === "active" ||
-                      data.status === "stopped")));
+                      isStopped)));
               const isCurrent = !isFailed && stepIndex === idx && !isCompleted;
 
               return (
                 <div
                   key={step.key}
-                  className={`rounded-lg border px-3 py-2.5 text-xs transition-colors ${
+                  className={`rounded-md border px-3 py-2 text-xs flex items-center gap-2 transition-colors ${
                     isCurrent
-                      ? "border-primary bg-primary/5"
+                      ? "border-primary bg-primary/5 font-semibold text-foreground"
                       : isCompleted
-                        ? "border-success/40 bg-success/5"
-                        : "border-border/60 bg-muted/10 opacity-70"
+                        ? "border-success/30 bg-success/5 text-foreground"
+                        : "border-border/60 bg-muted/10 text-muted-foreground"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    {isCurrent ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
-                    ) : isCompleted ? (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                    ) : (
-                      <Circle className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                    )}
-                    <span className="truncate">{step.title}</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {step.subtitle}
-                  </p>
+                  {isCurrent ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-primary shrink-0" />
+                  ) : isCompleted ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
+                  ) : (
+                    <Circle className="h-3.5 w-3.5 text-muted-foreground/60 shrink-0" />
+                  )}
+                  <span className="truncate">{step.title}</span>
                 </div>
               );
             })}
           </div>
 
-          {(liveMessage || inProgress || isFailed) && (
+          {(inProgress || isFailed) && (
             <div
-              className={`mt-3 rounded-md px-3 py-2 text-xs font-mono ${
+              className={`rounded-md px-3.5 py-2.5 text-xs ${
                 isFailed
                   ? "bg-danger/10 text-danger"
                   : "bg-muted/40 text-muted-foreground"
@@ -255,138 +380,94 @@ const DeploymentsDetails = () => {
             >
               {liveMessage ??
                 (isFailed
-                  ? "Deployment failed before passing health checks. Existing live container (if any) was left untouched."
+                  ? "Deployment failed. Click Redeploy to build a fresh version."
                   : data.status === "deploying"
-                    ? "Container started inside gVisor sandbox; waiting up to 15 minutes for internal port health check before switching Traefik..."
-                    : "Worker is processing this deployment...")}
+                    ? "Starting application and verifying health (up to 15 minutes on slow hosts)..."
+                    : "Processing deployment...")}
             </div>
           )}
         </div>
-      </Card>
 
-      {/* Public Endpoint & Zero-Downtime Cutover Banner */}
-      <Card className="p-5 bg-muted/10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-3">
-            <div className="rounded-lg bg-primary/10 p-2.5 text-primary mt-0.5">
-              {hasOtherLiveDeployment ? (
-                <ShieldCheck className="h-5 w-5" />
-              ) : (
-                <Globe className="h-5 w-5" />
-              )}
-            </div>
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-                {isLive
-                  ? "Live Public Endpoint"
-                  : hasOtherLiveDeployment
-                    ? "Zero-Downtime Traffic Protection"
-                    : "Public Endpoint"}
-              </p>
-
-              {isLive && data.live_url ? (
+        {/* Clean Metadata Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t text-xs">
+          <div className="space-y-1">
+            <span className="text-muted-foreground flex items-center gap-1.5">
+              <Globe className="h-3.5 w-3.5" />
+              Endpoint
+            </span>
+            {isLive && data.live_url ? (
+              <div className="flex items-center gap-2">
                 <a
                   href={data.live_url}
                   target="_blank"
                   rel="noreferrer"
-                  className="text-sm font-mono font-semibold text-primary hover:underline inline-flex items-center gap-1 mt-0.5"
+                  className="font-medium text-primary hover:underline inline-flex items-center gap-1"
                 >
-                  {data.live_url}
+                  Open Live App
                   <ArrowUpRight className="h-3.5 w-3.5" />
                 </a>
-              ) : hasOtherLiveDeployment && data.project_live_url ? (
-                <div className="space-y-1 mt-0.5">
-                  <p className="text-sm text-foreground">
-                    Live traffic is still being served by deployment{" "}
-                    <Link
-                      href={`/dashboard/projects/deployments/${data.active_deployment_id}`}
-                      className="font-mono font-semibold text-primary hover:underline"
-                    >
-                      {data.active_deployment_id?.slice(0, 8)}
-                    </Link>{" "}
-                    at{" "}
-                    <a
-                      href={data.project_live_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="font-mono font-semibold text-primary hover:underline inline-flex items-center gap-1"
-                    >
-                      {data.project_live_url}
-                      <ArrowUpRight className="h-3 w-3" />
-                    </a>
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {inProgress
-                      ? "Traefik will atomically switch traffic to this container only after it boots and passes health checks."
-                      : isFailed
-                        ? "Because this deployment failed, traffic was never switched — zero downtime occurred."
-                        : "This deployment is stopped and no longer receiving traffic."}
-                  </p>
-                </div>
-              ) : inProgress ? (
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  Endpoint will go live automatically after container health
-                  checks pass...
-                </p>
-              ) : (
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  This deployment is not currently serving live traffic.
-                </p>
+                <button
+                  type="button"
+                  title="Copy live URL"
+                  onClick={() => {
+                    if (data.live_url) {
+                      void navigator.clipboard.writeText(data.live_url);
+                      toast("Live URL copied", { variant: "success" });
+                    }
+                  }}
+                  className="text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : (
+              <p className="font-medium text-foreground">
+                {inProgress
+                  ? "Activating after health check..."
+                  : isStopped
+                    ? "Stopped (Offline)"
+                    : "Not active"}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <span className="text-muted-foreground flex items-center gap-1.5">
+              <GitBranch className="h-3.5 w-3.5" />
+              Source & Port
+            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              {data.repo_url && (
+                <a
+                  href={data.repo_url.replace(/\.git$/, "")}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-foreground hover:text-primary transition-colors inline-flex items-center gap-1 truncate max-w-full"
+                >
+                  <span className="truncate">
+                    {formatRepoSlug(data.repo_url)}
+                  </span>
+                  <ArrowUpRight className="h-3 w-3 shrink-0" />
+                </a>
               )}
+              <span className="inline-flex items-center gap-1 font-mono text-muted-foreground">
+                <Server className="h-3 w-3" />
+                Port {data.internal_port ?? data.port ?? 3000}
+              </span>
             </div>
           </div>
 
-          <div className="text-xs font-mono text-muted-foreground shrink-0">
-            Deployment ID: <span className="text-foreground">{data.id}</span>
+          <div className="space-y-1">
+            <span className="text-muted-foreground flex items-center gap-1.5">
+              <Clock className="h-3.5 w-3.5" />
+              Created
+            </span>
+            <p className="font-medium text-foreground">
+              {formatTimestamp(data.created_at)}
+            </p>
           </div>
         </div>
       </Card>
-
-      {/* Container & Network Specs Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-5 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            <Container className="h-4 w-4 text-primary" />
-            Container Name
-          </div>
-          <p className="font-mono text-sm font-semibold break-all">
-            {data.container_name ??
-              (inProgress ? "Assigning after image build..." : "Not created")}
-          </p>
-        </Card>
-
-        <Card className="p-5 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            <Layers className="h-4 w-4 text-primary" />
-            Image & Container ID
-          </div>
-          <p className="font-mono text-sm font-semibold break-all">
-            {data.image_tag ??
-              (inProgress ? "Building image..." : "No image recorded")}
-          </p>
-          {data.container_id && (
-            <p className="font-mono text-xs text-muted-foreground">
-              ID: {data.container_id.slice(0, 12)}
-            </p>
-          )}
-        </Card>
-
-        <Card className="p-5 space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            <Server className="h-4 w-4 text-primary" />
-            Edge Routing & Port
-          </div>
-          <div className="flex items-center gap-2 font-mono text-sm font-semibold">
-            <Box className="h-4 w-4 text-muted-foreground" />
-            <span>
-              Traefik :80 → Container :{data.internal_port ?? data.port ?? 3000}
-            </span>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Runtime: gVisor (runsc) isolated bridge
-          </p>
-        </Card>
-      </div>
     </div>
   );
 };

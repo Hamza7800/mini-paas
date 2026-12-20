@@ -38,10 +38,8 @@ class ProjectDeps(BaseModel):
     id: str
     projectId: str | None = None
     status: str | None = None
-    imageTag: str | None = None
-    containerName: str | None = None
-    containerId: str | None = None
     hostPort: int | None = None
+    hasContainer: bool = False
     isActive: bool = False
     createdAt: datetime
     updatedAt: datetime | None = None

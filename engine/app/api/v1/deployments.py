@@ -3,17 +3,22 @@ import json
 import logging
 import uuid
 
+import docker
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+import redis
 from redis.exceptions import RedisError, TimeoutError as RedisTimeoutError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db, get_redis
+from app.api.deps import get_current_user, get_db, get_docker, get_redis
 from app.clients.docker_engine import build_project_subdomain, normalize_port
 from app.core.redis_keys import deployment_events_key
 from app.db.session import SessionLocal
 from app.models import Deployment, DeploymentStatus, Project, User
+from app.schemas.common import ApiResponse
+from app.schemas.deployment import DeploymentActionResult, RedeployResult
+from app.services import deployer
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -109,6 +114,16 @@ def deployments_details(
         if fallback_live:
             resolved_active_id = str(fallback_live.id)
 
+    deployment_number = (
+        db.scalar(
+            select(func.count(Deployment.id)).where(
+                Deployment.project_id == project.id,
+                Deployment.created_at <= deployment.created_at,
+            )
+        )
+        or 1
+    )
+
     is_active = bool(resolved_active_id and resolved_active_id == str(deployment.id))
     cleaned_subdomain = (
         project.subdomain.removesuffix(":80") if project.subdomain else None
@@ -126,17 +141,14 @@ def deployments_details(
 
     return {
         "id": str(deployment.id),
+        "deployment_number": int(deployment_number),
         "project_id": str(project.id),
         "project_name": project.name,
         "repo_url": project.repo_url,
         "internal_port": internal_port,
         "port": internal_port,
         "status": deployment.status.value if deployment.status else "queued",
-        "image_tag": deployment.image_tag,
-        "image_digest": deployment.image_digest,
-        "git_commit": deployment.git_commit,
-        "container_name": deployment.container_name,
-        "container_id": deployment.container_id,
+        "has_container": bool(deployment.container_id or deployment.container_name),
         "host_port": deployment.host_port or internal_port,
         "subdomain": cleaned_subdomain,
         "active_deployment_id": resolved_active_id,
@@ -145,6 +157,110 @@ def deployments_details(
         "project_live_url": project_live_url,
         "created_at": deployment.created_at,
         "updated_at": deployment.updated_at,
+    }
+
+
+@router.post(
+    "/{deployment_id}/stop",
+    response_model=ApiResponse[DeploymentActionResult],
+)
+def stop_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.stop_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Application stopped",
+        "data": result,
+    }
+
+
+@router.post(
+    "/{deployment_id}/start",
+    response_model=ApiResponse[DeploymentActionResult],
+)
+def start_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.start_or_restart_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+        restart_if_running=False,
+    )
+    return {
+        "success": True,
+        "message": "Application started and serving traffic",
+        "data": result,
+    }
+
+
+@router.post(
+    "/{deployment_id}/restart",
+    response_model=ApiResponse[DeploymentActionResult],
+)
+def restart_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    docker_client: docker.DockerClient = Depends(get_docker),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.start_or_restart_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        docker_client=docker_client,
+        redis_client=redis_client,
+        restart_if_running=True,
+    )
+    return {
+        "success": True,
+        "message": "Application restarted",
+        "data": result,
+    }
+
+
+@router.post(
+    "/{deployment_id}/redeploy",
+    response_model=ApiResponse[RedeployResult],
+)
+def redeploy_deployment_route(
+    deployment_id: str,
+    db: Session = Depends(get_db),
+    redis_client: redis.Redis = Depends(get_redis),
+    current_user: User = Depends(get_current_user),
+):
+    dep_uuid = _parse_uuid(deployment_id)
+    result = deployer.redeploy_deployment(
+        deployment_id=dep_uuid,
+        user_id=current_user.id,
+        db=db,
+        r=redis_client,
+    )
+    return {
+        "success": True,
+        "message": "Redeployment queued",
+        "data": result,
     }
 
 

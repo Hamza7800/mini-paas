@@ -22,6 +22,7 @@ from app.clients.docker_engine import (
     cleanup_deployment_resources,
     connect_traefik_to_network,
     normalize_port,
+    remove_traefik_route,
     retire_old_deployments,
     write_traefik_route,
 )
@@ -36,6 +37,12 @@ from app.services.events import publish_deployment_status
 logger = logging.getLogger(__name__)
 
 LIVE_STATUSES = {DeploymentStatus.RUNNING, DeploymentStatus.ACTIVE}
+IN_PROGRESS_STATUSES = {
+    DeploymentStatus.QUEUED,
+    DeploymentStatus.CLONING,
+    DeploymentStatus.BUILDING,
+    DeploymentStatus.DEPLOYING,
+}
 
 
 def _clean_subdomain(subdomain: str | None) -> str | None:
@@ -109,6 +116,19 @@ def create_deployment(
     repo_url_override: str | None = None,
 ) -> dict[str, str]:
     project = _require_owned_project(project_id, user_id, db)
+
+    existing_in_progress = db.scalar(
+        select(Deployment).where(
+            Deployment.project_id == project.id,
+            Deployment.status.in_(list(IN_PROGRESS_STATUSES)),
+        )
+    )
+    if existing_in_progress:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A deployment is already in progress for this project.",
+        )
+
     normalized_port = normalize_port(project.internal_port)
     target_repo_url = (repo_url_override or "").strip() or project.repo_url
 
@@ -254,10 +274,8 @@ def list_project_deployments(
             "id": str(dep.id),
             "projectId": str(dep.project_id),
             "status": dep.status.value if dep.status else None,
-            "imageTag": dep.image_tag,
-            "containerName": dep.container_name,
-            "containerId": dep.container_id,
             "hostPort": dep.host_port,
+            "hasContainer": bool(dep.container_id or dep.container_name),
             "isActive": bool(active_id and str(dep.id) == active_id),
             "createdAt": dep.created_at,
             "updatedAt": dep.updated_at,
@@ -597,14 +615,14 @@ def promote_deployment_and_cutover(
         redis_client,
         str(deployment_id),
         DeploymentStatus.RUNNING,
-        message=f"Live and serving traffic at http://{normalized_subdomain}",
+        message="Application is live and serving traffic.",
     )
     for old_id in superseded_ids:
         publish_deployment_status(
             redis_client,
             old_id,
             DeploymentStatus.STOPPED,
-            message=f"Superseded by deployment {str(deployment_id)[:8]}",
+            message="Replaced by newer live deployment.",
         )
 
     # 5. Allow Traefik file watcher & in-flight requests to settle, then retire old container(s)
@@ -620,3 +638,333 @@ def promote_deployment_and_cutover(
         docker_client.api.prune_builds(filters={"until": "24h"})
     except APIError as err:
         logger.debug("Non-fatal image/build prune error: %s", err)
+
+
+def _require_owned_deployment(
+    deployment_id: uuid.UUID, user_id: str, db: Session
+) -> tuple[Deployment, Project]:
+    deployment = db.get(Deployment, deployment_id)
+    if not deployment or not deployment.project_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Deployment not found",
+        )
+
+    project = db.get(Project, deployment.project_id)
+    if not project:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Project not found",
+        )
+
+    if project.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to manage this deployment",
+        )
+
+    return deployment, project
+
+
+def _find_managed_container(
+    docker_client: docker.DockerClient,
+    deployment: Deployment,
+    user_id: str,
+):
+    candidates = [c for c in (deployment.container_id, deployment.container_name) if c]
+    for ref in candidates:
+        try:
+            container = docker_client.containers.get(ref)
+            if not container.name.startswith("minipaas-app-"):
+                continue
+            container_owner = (container.labels or {}).get("io.minipaas.user_id")
+            if container_owner and container_owner != user_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You do not have permission to manage this container",
+                )
+            return container
+        except NotFound:
+            continue
+    return None
+
+
+def _resolve_deployment_network_name(container, deployment_id: uuid.UUID) -> str:
+    attached = list(
+        container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+    )
+    for net_name in attached:
+        if net_name.startswith("minipaas-deploy-"):
+            return net_name
+    short_id = str(deployment_id).replace("-", "")[:12]
+    return f"minipaas-deploy-{short_id}"
+
+
+def stop_deployment(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+) -> dict[str, str | bool]:
+    deployment, project = _require_owned_deployment(deployment_id, user_id, db)
+
+    if deployment.status in IN_PROGRESS_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot stop a deployment while it is building or booting.",
+        )
+
+    is_currently_active = (
+        project.active_deployment_id == str(deployment.id)
+        or (project.active_deployment_id is None and deployment.status in LIVE_STATUSES)
+    )
+
+    container = _find_managed_container(docker_client, deployment, user_id)
+
+    # Unroute live traffic first before stopping container
+    if is_currently_active:
+        remove_traefik_route(str(project.id))
+
+    network_names: set[str] = {
+        f"minipaas-deploy-{str(deployment.id).replace('-', '')[:12]}"
+    }
+    if container is not None:
+        container.reload()
+        for net_name in (
+            container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+        ):
+            if net_name.startswith("minipaas-deploy-"):
+                network_names.add(net_name)
+
+    try:
+        traefik = docker_client.containers.get("minipaas-traefik")
+    except NotFound:
+        traefik = None
+
+    if traefik is not None:
+        for net_name in network_names:
+            try:
+                net = docker_client.networks.get(net_name)
+                net.disconnect(traefik)
+            except Exception:
+                pass
+
+    if container is not None and container.status == "running":
+        try:
+            container.stop(timeout=5)
+        except APIError as err:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Unable to stop application container: {err.explanation or err}",
+            ) from err
+
+    now = datetime.now(timezone.utc)
+    deployment.status = DeploymentStatus.STOPPED
+    deployment.updated_at = now
+
+    if is_currently_active:
+        other_live = db.scalar(
+            select(Deployment)
+            .where(
+                Deployment.project_id == project.id,
+                Deployment.id != deployment.id,
+                Deployment.status.in_(list(LIVE_STATUSES)),
+            )
+            .order_by(Deployment.created_at.desc())
+        )
+        project.active_deployment_id = str(other_live.id) if other_live else None
+        project.updated_at = now
+
+    db.commit()
+
+    publish_deployment_status(
+        redis_client,
+        str(deployment.id),
+        DeploymentStatus.STOPPED,
+        message="Deployment stopped.",
+    )
+
+    return {
+        "id": str(deployment.id),
+        "project_id": str(project.id),
+        "status": DeploymentStatus.STOPPED.value,
+        "is_active": False,
+    }
+
+
+def start_or_restart_deployment(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    docker_client: docker.DockerClient,
+    redis_client: redis.Redis,
+    restart_if_running: bool = True,
+) -> dict[str, str | bool]:
+    deployment, project = _require_owned_deployment(deployment_id, user_id, db)
+
+    if deployment.status in IN_PROGRESS_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Deployment is still building or booting.",
+        )
+
+    other_in_progress = db.scalar(
+        select(Deployment).where(
+            Deployment.project_id == project.id,
+            Deployment.status.in_(list(IN_PROGRESS_STATUSES)),
+        )
+    )
+    if other_in_progress:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Wait for the in-progress deployment to finish before changing active containers.",
+        )
+
+    container = _find_managed_container(docker_client, deployment, user_id)
+    if container is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Container is no longer available on disk. Use Redeploy to build a fresh deployment.",
+        )
+
+    normalized_port = normalize_port(deployment.host_port or project.internal_port)
+    was_active = project.active_deployment_id == str(deployment.id)
+    network_name = _resolve_deployment_network_name(container, deployment.id)
+
+    try:
+        docker_client.networks.get(network_name)
+    except NotFound:
+        docker_client.networks.create(
+            name=network_name,
+            driver="bridge",
+            labels={
+                "io.minipaas.project_id": str(project.id),
+                "io.minipaas.deployment_id": str(deployment.id),
+                "io.minipaas.user_id": str(project.user_id),
+            },
+        )
+
+    container.reload()
+    attached_nets = container.attrs.get("NetworkSettings", {}).get("Networks", {})
+    if network_name not in attached_nets:
+        try:
+            docker_client.networks.get(network_name).connect(container)
+        except APIError:
+            pass
+
+    try:
+        if container.status == "running":
+            if restart_if_running:
+                container.restart(timeout=5)
+        else:
+            container.start()
+    except APIError as err:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed starting application container: {err.explanation or err}",
+        ) from err
+
+    time.sleep(1.5)
+    container.reload()
+    if container.status != "running":
+        now = datetime.now(timezone.utc)
+        deployment.status = DeploymentStatus.CRASHED
+        deployment.updated_at = now
+        if was_active:
+            remove_traefik_route(str(project.id))
+            project.active_deployment_id = None
+            project.updated_at = now
+        db.commit()
+        publish_deployment_status(
+            redis_client,
+            str(deployment.id),
+            DeploymentStatus.CRASHED,
+            message="Application exited immediately after starting.",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Application exited immediately after starting.",
+        )
+
+    # Cutover Traefik & sync Postgres state
+    connect_traefik_to_network(docker_client, network_name)
+    write_traefik_route(
+        project_id=str(project.id),
+        container_name=container.name,
+        port=normalized_port,
+    )
+
+    now = datetime.now(timezone.utc)
+    normalized_subdomain = build_project_subdomain(str(project.id))
+    superseded_ids: list[str] = []
+
+    prev_running = db.scalars(
+        select(Deployment).where(
+            Deployment.project_id == project.id,
+            Deployment.id != deployment.id,
+            Deployment.status.in_(list(LIVE_STATUSES)),
+        )
+    ).all()
+    for old_dep in prev_running:
+        old_dep.status = DeploymentStatus.STOPPED
+        old_dep.updated_at = now
+        superseded_ids.append(str(old_dep.id))
+
+    deployment.status = DeploymentStatus.RUNNING
+    deployment.container_id = container.id
+    deployment.container_name = container.name
+    deployment.host_port = normalized_port
+    deployment.updated_at = now
+
+    project.active_deployment_id = str(deployment.id)
+    project.subdomain = normalized_subdomain
+    project.updated_at = now
+    db.commit()
+
+    publish_deployment_status(
+        redis_client,
+        str(deployment.id),
+        DeploymentStatus.RUNNING,
+        message="Application is live and serving traffic.",
+    )
+    for old_id in superseded_ids:
+        publish_deployment_status(
+            redis_client,
+            old_id,
+            DeploymentStatus.STOPPED,
+            message="Replaced by active deployment.",
+        )
+
+    retire_old_deployments(
+        docker_client=docker_client,
+        project_id=str(project.id),
+        active_container_id=container.id,
+    )
+
+    return {
+        "id": str(deployment.id),
+        "project_id": str(project.id),
+        "status": DeploymentStatus.RUNNING.value,
+        "is_active": True,
+    }
+
+
+def redeploy_deployment(
+    deployment_id: uuid.UUID,
+    user_id: str,
+    db: Session,
+    r: redis.Redis,
+) -> dict[str, str]:
+    _, project = _require_owned_deployment(deployment_id, user_id, db)
+    created = create_deployment(
+        project_id=project.id,
+        user_id=user_id,
+        db=db,
+        r=r,
+    )
+    return {
+        "id": str(created["id"]),
+        "project_id": str(project.id),
+        "status": str(created["status"]),
+    }

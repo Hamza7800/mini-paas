@@ -47,6 +47,21 @@ export interface NewDeploymentData {
   status: DeploymentStatus;
 }
 
+// Response data from POST /deployments/{id}/{stop,start,restart}
+export interface DeploymentActionResult {
+  id: string;
+  project_id: string;
+  status: DeploymentStatus;
+  is_active: boolean;
+}
+
+// Response data from POST /deployments/{id}/redeploy
+export interface RedeployResult {
+  id: string;
+  project_id: string;
+  status: DeploymentStatus;
+}
+
 // Item returned by GET /projects and GET /projects/{project_id}/detail
 export interface ProjectSummary {
   id: string;
@@ -69,10 +84,8 @@ export interface DeploymentItem {
   id: string;
   projectId: string;
   status: DeploymentStatus | null;
-  imageTag: string | null;
-  containerName: string | null;
-  containerId: string | null;
   hostPort: number | null;
+  hasContainer: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string | null;
@@ -81,17 +94,14 @@ export interface DeploymentItem {
 // Object returned by GET /deployments/{deployment_id}
 export interface DeploymentDetail {
   id: string;
+  deployment_number: number;
   project_id: string;
   project_name: string;
   repo_url: string;
   internal_port: number;
   port: number;
   status: DeploymentStatus;
-  image_tag: string | null;
-  image_digest: string | null;
-  git_commit: string | null;
-  container_name: string | null;
-  container_id: string | null;
+  has_container: boolean;
   host_port: number | null;
   subdomain: string | null;
   active_deployment_id: string | null;

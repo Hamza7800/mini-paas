@@ -1,11 +1,13 @@
 import api from "@/lib/api-helper";
 import {
   ApiResponse,
+  DeploymentActionResult,
   DeploymentDetail,
   DeploymentItem,
   NewDeploymentData,
   ProjectCreateData,
   ProjectSummary,
+  RedeployResult,
 } from "./types";
 
 export const projectApi = {
@@ -15,7 +17,9 @@ export const projectApi = {
   list: () => api.get<never, ApiResponse<ProjectSummary[]>>("/projects"),
 
   getDetail: (projectId: string) =>
-    api.get<never, ApiResponse<ProjectSummary>>(`/projects/${projectId}/detail`),
+    api.get<never, ApiResponse<ProjectSummary>>(
+      `/projects/${projectId}/detail`
+    ),
 
   getDeployments: (projectId: string) =>
     api.get<never, ApiResponse<DeploymentItem[]>>(`/projects/${projectId}`),
@@ -30,4 +34,22 @@ export const projectApi = {
 export const deploymentApi = {
   deploymentsDetails: (id: string) =>
     api.get<never, DeploymentDetail>(`/deployments/${id}`),
+
+  stop: (id: string) =>
+    api.post<never, ApiResponse<DeploymentActionResult>>(
+      `/deployments/${id}/stop`
+    ),
+
+  start: (id: string) =>
+    api.post<never, ApiResponse<DeploymentActionResult>>(
+      `/deployments/${id}/start`
+    ),
+
+  restart: (id: string) =>
+    api.post<never, ApiResponse<DeploymentActionResult>>(
+      `/deployments/${id}/restart`
+    ),
+
+  redeploy: (id: string) =>
+    api.post<never, ApiResponse<RedeployResult>>(`/deployments/${id}/redeploy`),
 };

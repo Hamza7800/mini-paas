@@ -49,7 +49,7 @@ def process_deployment_job(job: dict, docker_client, redis_client) -> None:
             redis_client,
             deployment_id,
             DeploymentStatus.CLONING,
-            message="Cloning GitHub repository...",
+            message="Cloning repository...",
         )
 
         build_dir, stack, repo_name = docker_engine.clone_repo(repo_url, deployment_id)
@@ -65,7 +65,7 @@ def process_deployment_job(job: dict, docker_client, redis_client) -> None:
             redis_client,
             deployment_id,
             DeploymentStatus.BUILDING,
-            message="Building container image with Docker BuildKit...",
+            message="Building application image...",
         )
 
         docker_engine.prepare_dockerfile(build_dir, stack, port=port)
@@ -102,8 +102,8 @@ def process_deployment_job(job: dict, docker_client, redis_client) -> None:
             deployment_id,
             DeploymentStatus.DEPLOYING,
             message=(
-                f"Container booting in gVisor; waiting up to "
-                f"{settings.CONTAINER_BOOT_TIMEOUT_SECONDS // 60}m for health checks..."
+                f"Starting application and verifying health (up to "
+                f"{settings.CONTAINER_BOOT_TIMEOUT_SECONDS // 60}m)..."
             ),
         )
 

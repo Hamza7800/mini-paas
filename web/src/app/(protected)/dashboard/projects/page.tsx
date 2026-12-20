@@ -2,10 +2,11 @@
 
 import { useProjects } from "@/hooks/use-project";
 import { DeploymentStatus, isDeploymentInProgress } from "@/lib/types";
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip, toast } from "@heroui/react";
 import {
   ArrowUpRight,
   Clock,
+  Copy,
   FolderGit2,
   GitBranch,
   Globe,
@@ -34,7 +35,7 @@ const statusConfig: Record<
   failed: { label: "Failed", color: "danger" },
   crashed: { label: "Crashed", color: "danger" },
   canceled: { label: "Canceled", color: "default" },
-  exited: { label: "Exited", color: "default" },
+  exited: { label: "Stopped", color: "default" },
   stopped: { label: "Stopped", color: "default" },
 };
 
@@ -73,27 +74,29 @@ const Projects = () => {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Projects</h1>
           <p className="text-sm text-muted-foreground">
-            Manage your deployed repositories and monitor zero-downtime rollouts
+            Manage your applications and monitor live rollouts
           </p>
         </div>
         <div className="flex gap-2 items-center">
           <Button
             variant="secondary"
+            size="sm"
             onClick={() => {
               void refetch();
             }}
           >
             <RotateCcwIcon
-              className={`mr-2 h-4 w-4 ${isRefetching ? "animate-spin" : ""}`}
+              className={`mr-1.5 h-3.5 w-3.5 ${isRefetching ? "animate-spin" : ""}`}
             />
             Refresh
           </Button>
           <Button
+            size="sm"
             onClick={() => {
               router.push("/dashboard/projects/new");
             }}
           >
-            <Plus className="mr-2 h-4 w-4" />
+            <Plus className="mr-1.5 h-4 w-4" />
             New Project
           </Button>
         </div>
@@ -105,10 +108,10 @@ const Projects = () => {
           <div className="rounded-full bg-primary/10 p-3 mb-4">
             <FolderGit2 className="h-7 w-7 text-primary" />
           </div>
-          <h2 className="text-lg font-semibold">No projects deployed yet</h2>
+          <h2 className="text-lg font-semibold">No projects yet</h2>
           <p className="text-sm text-muted-foreground max-w-sm mt-1 mb-5">
-            Connect a Git repository to build and launch your first container on
-            Mini-PaaS.
+            Connect a GitHub repository to build and deploy your first
+            application.
           </p>
           <Button
             onClick={() => {
@@ -116,7 +119,7 @@ const Projects = () => {
             }}
           >
             <Plus className="mr-2 h-4 w-4" />
-            Create Your First Project
+            Create Project
           </Button>
         </Card>
       ) : (
@@ -130,23 +133,20 @@ const Projects = () => {
               project.latestDeploymentId !== project.activeDeploymentId;
             const newerInProgress =
               hasNewerDeploy && isDeploymentInProgress(latestStatus);
-            const newerFailed =
-              isLive &&
-              hasNewerDeploy &&
-              (latestStatus === "failed" || latestStatus === "crashed");
 
             const primaryBadge = isLive
               ? statusConfig.running
               : latestStatus && statusConfig[latestStatus]
                 ? statusConfig[latestStatus]
-                : { label: "No Deploys", color: "default" as const };
+                : { label: "Idle", color: "default" as const };
 
             const secondaryBadge =
               newerInProgress && latestStatus
                 ? statusConfig[latestStatus]
                 : null;
 
-            const cleanSubdomain = project.subdomain?.replace(/:80$/, "") ?? null;
+            const cleanSubdomain =
+              project.subdomain?.replace(/:80$/, "") ?? null;
             const liveUrl =
               isLive && cleanSubdomain ? `http://${cleanSubdomain}` : null;
 
@@ -189,61 +189,63 @@ const Projects = () => {
                     </Chip>
 
                     {secondaryBadge && (
-                      <Chip size="sm" variant="soft" color={secondaryBadge.color}>
+                      <Chip
+                        size="sm"
+                        variant="soft"
+                        color={secondaryBadge.color}
+                      >
                         <span className="flex items-center gap-1">
                           <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                          New: {secondaryBadge.label}
+                          {secondaryBadge.label}
                         </span>
-                      </Chip>
-                    )}
-
-                    {newerFailed && (
-                      <Chip size="sm" variant="soft" color="danger">
-                        Latest build failed
                       </Chip>
                     )}
                   </div>
                 </Card.Header>
 
                 <Card.Content className="p-0 space-y-2.5 text-xs text-muted-foreground">
-                  {/* Live Endpoint or Pending Domain */}
                   <div className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 gap-2">
                     <span className="flex items-center gap-1.5 shrink-0">
                       <Globe className="h-3.5 w-3.5" />
-                      Endpoint
+                      Status
                     </span>
                     {liveUrl ? (
-                      <a
-                        href={liveUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline truncate"
-                      >
-                        <span className="truncate">{cleanSubdomain}</span>
-                        <ArrowUpRight className="h-3 w-3 shrink-0" />
-                      </a>
+                      <div className="flex items-center gap-2">
+                        <a
+                          href={liveUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                        >
+                          Open App
+                          <ArrowUpRight className="h-3 w-3 shrink-0" />
+                        </a>
+                        <button
+                          type="button"
+                          title="Copy live URL"
+                          onClick={() => {
+                            void navigator.clipboard.writeText(liveUrl);
+                            toast("Live URL copied", { variant: "success" });
+                          }}
+                          className="text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                          <Copy className="h-3 w-3" />
+                        </button>
+                      </div>
                     ) : isDeploymentInProgress(latestStatus) ? (
-                      <span className="italic">Booting container...</span>
+                      <span className="text-foreground">Deploying...</span>
                     ) : (
-                      <span className="italic">Not currently live</span>
+                      <span>Offline</span>
                     )}
                   </div>
 
-                  {newerInProgress && isLive && (
-                    <p className="text-[11px] text-primary px-1">
-                      Zero-downtime rollout active — live traffic remains on the
-                      healthy container until cutover.
-                    </p>
-                  )}
-
-                  {/* Port Mapping */}
                   <div className="flex items-center justify-between px-1">
                     <span className="flex items-center gap-1.5">
                       <Server className="h-3.5 w-3.5" />
-                      Routing
+                      App Port
                     </span>
                     <span className="font-mono text-foreground">
-                      :80 → :{project.internalPort}
+                      {project.internalPort}
                     </span>
                   </div>
                 </Card.Content>
@@ -258,7 +260,7 @@ const Projects = () => {
                     href={`/dashboard/projects/${project.id}`}
                     className="font-medium text-foreground hover:text-primary transition-colors"
                   >
-                    View details →
+                    Manage →
                   </Link>
                 </Card.Footer>
               </Card>

@@ -22,3 +22,16 @@ class NewDeployRequest(BaseModel):
 class NewDeploy(BaseModel):
     id: str
     status: str
+
+
+class DeploymentActionResult(BaseModel):
+    id: str
+    project_id: str
+    status: str
+    is_active: bool
+
+
+class RedeployResult(BaseModel):
+    id: str
+    project_id: str
+    status: str

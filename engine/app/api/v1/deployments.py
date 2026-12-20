@@ -145,6 +145,7 @@ def deployments_details(
         "project_id": str(project.id),
         "project_name": project.name,
         "repo_url": project.repo_url,
+        "stack": project.stack or "node",
         "internal_port": internal_port,
         "port": internal_port,
         "status": deployment.status.value if deployment.status else "queued",

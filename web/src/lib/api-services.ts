@@ -6,13 +6,18 @@ import {
   DeploymentItem,
   NewDeploymentData,
   ProjectCreateData,
+  ProjectStack,
   ProjectSummary,
   RedeployResult,
 } from "./types";
 
 export const projectApi = {
-  create: (values: { name: string; repoUrl: string; internalPort: number }) =>
-    api.post<never, ApiResponse<ProjectCreateData>>("/projects", values),
+  create: (values: {
+    name: string;
+    repoUrl: string;
+    stack: ProjectStack;
+    internalPort: number;
+  }) => api.post<never, ApiResponse<ProjectCreateData>>("/projects", values),
 
   list: () => api.get<never, ApiResponse<ProjectSummary[]>>("/projects"),
 

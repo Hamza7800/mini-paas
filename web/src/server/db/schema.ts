@@ -161,6 +161,7 @@ export const projects = createTable("projects", {
     activeDeploymentId: text("active_deployment_id"),
     name: text("project_name").notNull(),
     repoUrl: text("repo_url").notNull(),
+    stack: text("stack").default("node").notNull(),
     internalPort: integer("internal_port").default(3000).notNull(),
     subdomain: text("subdomain").unique(),
     createdAt,

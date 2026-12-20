@@ -19,12 +19,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.clients.docker_engine import (
+    GitCloneError,
+    InvalidRepoURLError,
+    UnsupportedStackError,
     build_project_subdomain,
     cleanup_deployment_resources,
     connect_traefik_to_network,
     normalize_port,
+    normalize_stack,
     remove_traefik_route,
     retire_old_deployments,
+    validate_remote_repo_for_stack,
     write_traefik_route,
 )
 from app.core.config import settings
@@ -86,17 +91,20 @@ def add_to_queue(
     project_id: str,
     dep_id: str,
     repo_url: str,
+    stack: str,
     port: int | str | None,
     user_id: str,
     dep_status: str,
     r: redis.Redis,
 ) -> None:
-    normalized_port = normalize_port(port)
+    default_port = 8000 if stack == "python" else 3000
+    normalized_port = normalize_port(port, default=default_port)
     dep_payload = {
         "id": str(dep_id),
         "project_id": str(project_id),
         "user_id": str(user_id),
         "repo_url": repo_url,
+        "stack": stack,
         "port": normalized_port,
         "status": dep_status,
     }
@@ -130,7 +138,9 @@ def create_deployment(
             detail="A deployment is already in progress for this project.",
         )
 
-    normalized_port = normalize_port(project.internal_port)
+    stack_key = normalize_stack(project.stack)
+    default_port = 8000 if stack_key == "python" else 3000
+    normalized_port = normalize_port(project.internal_port, default=default_port)
     target_repo_url = (repo_url_override or "").strip() or project.repo_url
 
     new_deployment = Deployment(
@@ -146,6 +156,7 @@ def create_deployment(
         project_id=str(project.id),
         dep_id=str(new_deployment.id),
         repo_url=target_repo_url,
+        stack=stack_key,
         port=normalized_port,
         user_id=project.user_id,
         dep_status=DeploymentStatus.QUEUED.value,
@@ -164,11 +175,25 @@ def create_project_and_deploy(
     db: Session,
     r: redis.Redis,
 ) -> dict[str, str | int]:
-    normalized_port = normalize_port(payload.internalPort)
+    try:
+        stack_key = normalize_stack(payload.stack)
+        canonical_repo_url = validate_remote_repo_for_stack(
+            repo_url=str(payload.repoUrl),
+            selected_stack=stack_key,
+        )
+    except (InvalidRepoURLError, UnsupportedStackError, GitCloneError) as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(err),
+        ) from err
+
+    default_port = 8000 if stack_key == "python" else 3000
+    normalized_port = normalize_port(payload.internalPort, default=default_port)
     new_project = Project(
         user_id=user_id,
-        name=payload.name,
-        repo_url=str(payload.repoUrl),
+        name=payload.name.strip(),
+        repo_url=canonical_repo_url,
+        stack=stack_key,
         internal_port=normalized_port,
     )
     db.add(new_project)
@@ -186,6 +211,7 @@ def create_project_and_deploy(
         "project_id": str(new_project.id),
         "name": new_project.name,
         "repo_url": new_project.repo_url,
+        "stack": new_project.stack,
         "port": normalized_port,
         "status": str(deployment["status"]),
     }
@@ -218,6 +244,7 @@ def _serialize_project_summary(proj: Project) -> dict:
         "id": str(proj.id),
         "name": proj.name,
         "repoUrl": proj.repo_url,
+        "stack": proj.stack or "node",
         "internalPort": normalize_port(proj.internal_port),
         "subdomain": subdomain,
         "createdAt": proj.created_at,
@@ -337,13 +364,19 @@ def update_deployment(
         return deployment
 
 
-def resolve_project_owner_and_port(project_id: str) -> tuple[str | None, int]:
+def resolve_project_owner_and_port(project_id: str) -> tuple[str | None, int, str]:
     proj_uuid = uuid.UUID(str(project_id))
     with SessionLocal() as db:
         project = db.get(Project, proj_uuid)
         if not project:
-            return None, 3000
-        return project.user_id, normalize_port(project.internal_port)
+            return None, 3000, "node"
+        stack_key = project.stack or "node"
+        default_port = 8000 if stack_key == "python" else 3000
+        return (
+            project.user_id,
+            normalize_port(project.internal_port, default=default_port),
+            stack_key,
+        )
 
 
 def sanitize_docker_name(name: str) -> str:
@@ -359,7 +392,8 @@ def build_health_check(port: int | str | None) -> dict:
         f"nc -z localhost {normalized_port} || "
         f"wget -q --spider http://127.0.0.1:{normalized_port} || "
         f"curl -sf http://127.0.0.1:{normalized_port} >/dev/null || "
-        f"node -e \"const net=require('net');const s=net.connect({normalized_port},'127.0.0.1',()=>{{s.end();process.exit(0)}});s.on('error',()=>process.exit(1));\" || "
+        f"node -e \"const net=require('net');const s=net.connect({normalized_port},'127.0.0.1',()=>{{s.end();process.exit(0)}});s.on('error',()=>process.exit(1));\" 2>/dev/null || "
+        f"python3 -c \"import socket,sys;s=socket.create_connection(('127.0.0.1',{normalized_port}),3);s.close();sys.exit(0)\" 2>/dev/null || "
         f"exit 1"
     )
     return {
@@ -381,7 +415,7 @@ def build_and_run(
     user_id: str | None = None,
     on_log: Callable[[str], None] | None = None,
 ) -> dict[str, str | int]:
-    db_owner_id, db_port = resolve_project_owner_and_port(project_id)
+    db_owner_id, db_port, _ = resolve_project_owner_and_port(project_id)
     resolved_user_id = user_id or db_owner_id or ""
     normalized_port = normalize_port(port if port is not None else db_port)
 

@@ -1,0 +1,1 @@
+ALTER TABLE "projects" ADD COLUMN "stack" text DEFAULT 'node' NOT NULL;

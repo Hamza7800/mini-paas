@@ -1,7 +1,11 @@
 "use client";
 
 import { useProjects } from "@/hooks/use-project";
-import { DeploymentStatus, isDeploymentInProgress } from "@/lib/types";
+import {
+  DeploymentStatus,
+  formatStackLabel,
+  isDeploymentInProgress,
+} from "@/lib/types";
 import { Button, Card, Chip, toast } from "@heroui/react";
 import {
   ArrowUpRight,
@@ -242,10 +246,10 @@ const Projects = () => {
                   <div className="flex items-center justify-between px-1">
                     <span className="flex items-center gap-1.5">
                       <Server className="h-3.5 w-3.5" />
-                      App Port
+                      Stack & Port
                     </span>
                     <span className="font-mono text-foreground">
-                      {project.internalPort}
+                      {formatStackLabel(project.stack)} · :{project.internalPort}
                     </span>
                   </div>
                 </Card.Content>

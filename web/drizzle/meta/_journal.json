@@ -57,6 +57,13 @@
       "when": 1797762289813,
       "tag": "0007_lame_centennial",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797767021856,
+      "tag": "0008_secret_ink",
+      "breakpoints": true
     }
   ]
 }

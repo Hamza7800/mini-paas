@@ -29,9 +29,11 @@ def process_deployment_job(job: dict, docker_client, redis_client) -> None:
     project_id = str(job["project_id"])
     repo_url = str(job["repo_url"])
 
-    owner_id, project_port = resolve_project_owner_and_port(project_id)
+    owner_id, project_port, project_stack = resolve_project_owner_and_port(project_id)
     user_id = str(job.get("user_id") or owner_id or "")
-    port = docker_engine.normalize_port(job.get("port") or project_port)
+    stack = str(job.get("stack") or project_stack or "node")
+    default_port = 8000 if stack == "python" else 3000
+    port = docker_engine.normalize_port(job.get("port") or project_port, default=default_port)
 
     build_dir: Path | None = None
     started_container_id: str | None = None
@@ -52,7 +54,7 @@ def process_deployment_job(job: dict, docker_client, redis_client) -> None:
             message="Cloning repository...",
         )
 
-        build_dir, stack, repo_name = docker_engine.clone_repo(repo_url, deployment_id)
+        build_dir, repo_name = docker_engine.clone_repo(repo_url, deployment_id)
 
         # 2. Building image with BuildKit CLI
         update_deployment(

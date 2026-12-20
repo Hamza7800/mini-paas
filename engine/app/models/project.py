@@ -27,6 +27,12 @@ class Project(Base):
         String,
         nullable=False,
     )
+    stack: Mapped[str] = mapped_column(
+        "stack",
+        String,
+        nullable=False,
+        default="node",
+    )
     internal_port: Mapped[int] = mapped_column(
         "internal_port", Integer, nullable=False, default=3000
     )

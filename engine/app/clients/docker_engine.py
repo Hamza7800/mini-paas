@@ -3,9 +3,11 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import stat
 import subprocess
+import tempfile
 
 import docker
 from docker.errors import APIError, NotFound
@@ -13,6 +15,18 @@ from docker.errors import APIError, NotFound
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+SUPPORTED_STACKS: dict[str, str] = {
+    "nextjs": "Next.js",
+    "react": "React",
+    "nestjs": "NestJS",
+    "node": "Node.js Server",
+    "python": "Python",
+}
+
+_GITHUB_REPO_RE = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$"
+)
 
 
 class InvalidRepoURLError(Exception):
@@ -31,11 +45,32 @@ class DockerfileGenerationError(Exception):
     pass
 
 
-def normalize_port(port: int | str | None) -> int:
+def normalize_port(port: int | str | None, default: int = 3000) -> int:
     if port is None or port == "":
-        return 3000
+        return default
     parsed = int(port)
-    return parsed if parsed > 0 else 3000
+    return parsed if parsed > 0 else default
+
+
+def normalize_stack(stack: str | None) -> str:
+    cleaned = (stack or "node").strip().lower()
+    if cleaned not in SUPPORTED_STACKS:
+        raise UnsupportedStackError(
+            f"Unsupported stack '{stack}'. Choose one of: {', '.join(SUPPORTED_STACKS.values())}."
+        )
+    return cleaned
+
+
+def normalize_github_repo_url(repo_url: str) -> tuple[str, str]:
+    cleaned = repo_url.strip().rstrip("/")
+    match = _GITHUB_REPO_RE.match(cleaned)
+    if not match:
+        raise InvalidRepoURLError(
+            "Please enter a valid public GitHub repository URL (e.g. https://github.com/username/repository)."
+        )
+    owner, repo = match.group(1), match.group(2)
+    canonical_url = f"https://github.com/{owner}/{repo}.git"
+    return canonical_url, repo.lower()
 
 
 def get_base_domain() -> str:
@@ -53,30 +88,389 @@ def traefik_dynamic_dir() -> Path:
     return route_dir
 
 
-def node_dockerfile(build_dir: Path, port: int = 3000) -> bool:
-    normalized_port = normalize_port(port)
+def _detect_js_flavors(
+    root_files: set[str], pkg_json: dict | None
+) -> tuple[bool, bool, bool, dict[str, str], dict[str, str]]:
+    if not pkg_json:
+        return False, False, False, {}, {}
+    raw_deps = {
+        **(pkg_json.get("dependencies") or {}),
+        **(pkg_json.get("devDependencies") or {}),
+    }
+    deps = {str(k).lower(): str(v) for k, v in raw_deps.items()}
+    raw_scripts = pkg_json.get("scripts") or {}
+    scripts = {str(k): str(v) for k, v in raw_scripts.items()}
+
+    has_next = "next" in deps or any(f.startswith("next.config.") for f in root_files)
+    has_nest = (
+        "@nestjs/core" in deps
+        or "@nestjs/common" in deps
+        or "nest-cli.json" in root_files
+    )
+    has_react = ("react" in deps or "react-dom" in deps) and not has_next
+    return has_next, has_nest, has_react, deps, scripts
+
+
+def validate_stack_manifest(
+    all_paths: set[str],
+    pkg_json: dict | None,
+    selected_stack: str,
+) -> None:
+    stack_key = normalize_stack(selected_stack)
+    stack_label = SUPPORTED_STACKS[stack_key]
+    root_files = {p for p in all_paths if "/" not in p}
+    prefix = (
+        f"Unsupported project: please add a valid repository for the selected stack ({stack_label})."
+    )
+
+    has_next, has_nest, has_react, deps, scripts = _detect_js_flavors(
+        root_files, pkg_json
+    )
+
+    python_markers = {
+        "requirements.txt",
+        "pyproject.toml",
+        "Pipfile",
+        "manage.py",
+        "main.py",
+        "app.py",
+        "server.py",
+        "wsgi.py",
+        "asgi.py",
+        "run.py",
+    }
+    has_python_files = bool(root_files & python_markers) or any(
+        p.endswith(".py") for p in all_paths
+    )
+
+    if stack_key == "nextjs":
+        if "package.json" not in root_files or pkg_json is None:
+            hint = "Detected a Python project instead." if has_python_files else "No package.json found in repository root."
+            raise UnsupportedStackError(f"{prefix} {hint}")
+        if not has_next:
+            if has_nest:
+                raise UnsupportedStackError(f"{prefix} Detected a NestJS project instead.")
+            if has_react:
+                raise UnsupportedStackError(f"{prefix} Detected a React SPA instead of Next.js.")
+            raise UnsupportedStackError(f"{prefix} 'next' dependency was not found in package.json.")
+        return
+
+    if stack_key == "nestjs":
+        if "package.json" not in root_files or pkg_json is None:
+            hint = "Detected a Python project instead." if has_python_files else "No package.json found in repository root."
+            raise UnsupportedStackError(f"{prefix} {hint}")
+        if not has_nest:
+            if has_next:
+                raise UnsupportedStackError(f"{prefix} Detected a Next.js project instead.")
+            if has_react:
+                raise UnsupportedStackError(f"{prefix} Detected a React SPA instead.")
+            raise UnsupportedStackError(f"{prefix} '@nestjs/core' was not found in package.json.")
+        return
+
+    if stack_key == "react":
+        if "package.json" not in root_files or pkg_json is None:
+            hint = "Detected a Python project instead." if has_python_files else "No package.json found in repository root."
+            raise UnsupportedStackError(f"{prefix} {hint}")
+        if has_next:
+            raise UnsupportedStackError(f"{prefix} Detected Next.js — please select the Next.js stack instead.")
+        if has_nest:
+            raise UnsupportedStackError(f"{prefix} Detected NestJS — please select the NestJS stack instead.")
+        if not has_react:
+            raise UnsupportedStackError(f"{prefix} 'react' dependency was not found in package.json.")
+        if "build" not in scripts and "Dockerfile" not in root_files:
+            raise UnsupportedStackError(f"{prefix} package.json is missing a 'build' script.")
+        return
+
+    if stack_key == "node":
+        if "package.json" not in root_files or pkg_json is None:
+            hint = "Detected a Python project instead." if has_python_files else "No package.json found in repository root."
+            raise UnsupportedStackError(f"{prefix} {hint}")
+        if has_next:
+            raise UnsupportedStackError(f"{prefix} Detected Next.js — please select the Next.js stack instead.")
+        if has_nest:
+            raise UnsupportedStackError(f"{prefix} Detected NestJS — please select the NestJS stack instead.")
+
+        server_libs = {"express", "fastify", "koa", "hono", "@hapi/hapi", "socket.io", "ws"}
+        spa_bundlers = {"vite", "react-scripts", "@vitejs/plugin-react", "@vitejs/plugin-react-swc"}
+        if has_react and (deps.keys() & spa_bundlers) and not (deps.keys() & server_libs):
+            raise UnsupportedStackError(
+                f"{prefix} Detected a frontend React app — please select the React stack instead."
+            )
+
+        node_entries = {
+            "index.js",
+            "server.js",
+            "app.js",
+            "main.js",
+            "src/index.js",
+            "src/server.js",
+            "src/index.ts",
+            "src/server.ts",
+        }
+        has_entry = (
+            "start" in scripts
+            or bool(pkg_json.get("main"))
+            or "Dockerfile" in root_files
+            or bool(all_paths & node_entries)
+        )
+        if not has_entry:
+            raise UnsupportedStackError(
+                f"{prefix} package.json must include a 'start' script or server entry file."
+            )
+        return
+
+    if stack_key == "python":
+        if not has_python_files:
+            if "package.json" in root_files:
+                raise UnsupportedStackError(
+                    f"{prefix} Detected a JavaScript/TypeScript project instead."
+                )
+            raise UnsupportedStackError(
+                f"{prefix} No Python files or dependencies found in repository root."
+            )
+        if not ({"requirements.txt", "pyproject.toml", "Dockerfile"} & root_files):
+            raise UnsupportedStackError(
+                f"{prefix} Repository must include a requirements.txt, pyproject.toml, or Dockerfile."
+            )
+        return
+
+
+def validate_remote_repo_for_stack(repo_url: str, selected_stack: str) -> str:
+    """
+    Lightweight pre-flight check before creating a project:
+    verifies the GitHub repo is public/reachable and matches the chosen stack.
+    Returns the normalized GitHub clone URL.
+    """
+    stack_key = normalize_stack(selected_stack)
+    canonical_url, _ = normalize_github_repo_url(repo_url)
+    git_env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "never",
+    }
+
+    with tempfile.TemporaryDirectory(prefix="minipaas-verify-") as tmp_dir:
+        try:
+            clone_proc = subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--depth",
+                    "1",
+                    "--filter=blob:none",
+                    "--no-checkout",
+                    canonical_url,
+                    tmp_dir,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=45,
+                env=git_env,
+            )
+        except subprocess.TimeoutExpired as err:
+            raise GitCloneError(
+                "Timed out connecting to GitHub. Please verify the repository URL and try again."
+            ) from err
+
+        if clone_proc.returncode != 0:
+            raise InvalidRepoURLError(
+                "Repository could not be accessed. This is a portfolio project — please provide a valid public GitHub repository URL."
+            )
+
+        tree_proc = subprocess.run(
+            ["git", "-C", tmp_dir, "ls-tree", "-r", "--name-only", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env=git_env,
+        )
+        if tree_proc.returncode != 0:
+            raise InvalidRepoURLError(
+                "Repository appears to be empty. Please push your project code to GitHub first."
+            )
+
+        all_paths = {
+            line.strip()
+            for line in tree_proc.stdout.splitlines()
+            if line.strip()
+        }
+        if not all_paths:
+            raise InvalidRepoURLError(
+                "Repository appears to be empty. Please push your project code to GitHub first."
+            )
+
+        pkg_json: dict | None = None
+        if "package.json" in all_paths:
+            pkg_proc = subprocess.run(
+                ["git", "-C", tmp_dir, "show", "HEAD:package.json"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                env=git_env,
+            )
+            if pkg_proc.returncode == 0:
+                try:
+                    parsed = json.loads(pkg_proc.stdout)
+                    if isinstance(parsed, dict):
+                        pkg_json = parsed
+                except json.JSONDecodeError as err:
+                    raise UnsupportedStackError(
+                        "Invalid package.json in repository root."
+                    ) from err
+
+        validate_stack_manifest(
+            all_paths=all_paths,
+            pkg_json=pkg_json,
+            selected_stack=stack_key,
+        )
+
+    return canonical_url
+
+
+def _npm_install_cmd(build_dir: Path) -> str:
+    if (build_dir / "package-lock.json").exists():
+        return "RUN npm ci --no-audit --no-fund || npm install --no-audit --no-fund"
+    return "RUN npm install --no-audit --no-fund"
+
+
+def nextjs_dockerfile(build_dir: Path, port: int = 3000) -> bool:
+    normalized_port = normalize_port(port, default=3000)
+    docker_file = build_dir / "Dockerfile"
+    install_cmd = _npm_install_cmd(build_dir)
+
+    lines = [
+        "FROM node:26-alpine AS builder",
+        "WORKDIR /app",
+        "ENV NEXT_TELEMETRY_DISABLED=1",
+        "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* .npmrc* ./",
+        install_cmd,
+        "COPY . .",
+        "RUN npm run build",
+        "RUN mkdir -p public && \\",
+        "    if [ -d .next/standalone ]; then \\",
+        "      mkdir -p .next/standalone/.next && \\",
+        "      cp -r public .next/standalone/public && \\",
+        "      if [ -d .next/static ]; then cp -r .next/static .next/standalone/.next/static; fi; \\",
+        "    fi",
+        "",
+        "FROM node:26-alpine AS runner",
+        "WORKDIR /app",
+        "ENV NODE_ENV=production",
+        "ENV NEXT_TELEMETRY_DISABLED=1",
+        f"ENV PORT={normalized_port}",
+        "ENV HOST=0.0.0.0",
+        "ENV HOSTNAME=0.0.0.0",
+        "COPY --from=builder --chown=node:node /app .",
+        "USER node",
+        f"EXPOSE {normalized_port}",
+        'CMD ["sh", "-c", "if [ -f .next/standalone/server.js ]; then exec node .next/standalone/server.js; else exec npx next start -H 0.0.0.0 -p ${PORT}; fi"]',
+    ]
+
+    docker_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return docker_file.exists()
+
+
+def react_dockerfile(build_dir: Path, port: int = 3000) -> bool:
+    normalized_port = normalize_port(port, default=3000)
+    docker_file = build_dir / "Dockerfile"
+    install_cmd = _npm_install_cmd(build_dir)
+
+    lines = [
+        "FROM node:26-alpine AS builder",
+        "WORKDIR /app",
+        "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* .npmrc* ./",
+        install_cmd,
+        "COPY . .",
+        "RUN npm run build",
+        "RUN if [ -d dist ]; then cp -r dist /static_out; \\",
+        "    elif [ -d build ]; then cp -r build /static_out; \\",
+        "    elif [ -d out ]; then cp -r out /static_out; \\",
+        '    else echo "React build did not output dist/, build/, or out/" >&2 && exit 1; fi',
+        "",
+        "FROM node:26-alpine AS runner",
+        "WORKDIR /app",
+        "ENV NODE_ENV=production",
+        f"ENV PORT={normalized_port}",
+        "RUN npm install -g serve@14 --no-audit --no-fund",
+        "COPY --from=builder --chown=node:node /static_out /app/static_out",
+        "USER node",
+        f"EXPOSE {normalized_port}",
+        'CMD ["sh", "-c", "exec serve -s /app/static_out -l tcp://0.0.0.0:${PORT}"]',
+    ]
+
+    docker_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return docker_file.exists()
+
+
+def nestjs_dockerfile(build_dir: Path, port: int = 3000) -> bool:
+    normalized_port = normalize_port(port, default=3000)
     pkg = json.loads((build_dir / "package.json").read_text(encoding="utf-8"))
-    scripts = dict(pkg.get("scripts", {}))
+    scripts = dict(pkg.get("scripts") or {})
     has_build = "build" in scripts
+    has_start_prod = "start:prod" in scripts
 
     docker_file = build_dir / "Dockerfile"
-    has_npm_lock = (build_dir / "package-lock.json").exists()
-    install_cmd = (
-        "RUN npm ci --no-audit --no-fund"
-        if has_npm_lock
-        else "RUN npm install --no-audit --no-fund"
+    install_cmd = _npm_install_cmd(build_dir)
+    build_cmd = "RUN npm run build" if has_build else "RUN npx nest build"
+    start_cmd = (
+        'CMD ["npm", "run", "start:prod"]'
+        if has_start_prod
+        else 'CMD ["sh", "-c", "if [ -f dist/main.js ]; then exec node dist/main.js; elif [ -f dist/src/main.js ]; then exec node dist/src/main.js; else exec npm start; fi"]'
     )
-    build_cmd = "RUN npm run build" if has_build else ""
+
+    lines = [
+        "FROM node:26-alpine AS builder",
+        "WORKDIR /app",
+        "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* .npmrc* ./",
+        install_cmd,
+        "COPY . .",
+        build_cmd,
+        "",
+        "FROM node:26-alpine AS runner",
+        "WORKDIR /app",
+        "ENV NODE_ENV=production",
+        f"ENV PORT={normalized_port}",
+        "ENV HOST=0.0.0.0",
+        "COPY --from=builder --chown=node:node /app .",
+        "USER node",
+        f"EXPOSE {normalized_port}",
+        start_cmd,
+    ]
+
+    docker_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return docker_file.exists()
+
+
+def node_dockerfile(build_dir: Path, port: int = 3000) -> bool:
+    normalized_port = normalize_port(port, default=3000)
+    pkg = json.loads((build_dir / "package.json").read_text(encoding="utf-8"))
+    scripts = dict(pkg.get("scripts") or {})
+    has_build = "build" in scripts
+    has_start = "start" in scripts
+    main_entry = str(pkg.get("main") or "").strip()
+
+    docker_file = build_dir / "Dockerfile"
+    install_cmd = _npm_install_cmd(build_dir)
+
+    if has_start:
+        start_cmd = 'CMD ["npm", "start"]'
+    elif main_entry:
+        start_cmd = f'CMD ["node", "{main_entry}"]'
+    else:
+        start_cmd = (
+            'CMD ["sh", "-c", "for f in server.js index.js app.js main.js dist/index.js dist/server.js src/index.js; '
+            'do if [ -f \\"$f\\" ]; then exec node \\"$f\\"; fi; done; echo \\"No start script or entry file found\\" >&2; exit 1"]'
+        )
 
     lines = [
         "FROM node:26-alpine AS dependencies",
         "WORKDIR /app",
-        "COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./",
+        "COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./",
         install_cmd,
         "COPY . .",
     ]
-    if build_cmd:
-        lines.append(build_cmd)
+    if has_build:
+        lines.append("RUN npm run build")
 
     lines.extend(
         [
@@ -89,7 +483,7 @@ def node_dockerfile(build_dir: Path, port: int = 3000) -> bool:
             "COPY --from=dependencies --chown=node:node /app .",
             "USER node",
             f"EXPOSE {normalized_port}",
-            'CMD ["npm", "start"]',
+            start_cmd,
         ]
     )
 
@@ -97,38 +491,249 @@ def node_dockerfile(build_dir: Path, port: int = 3000) -> bool:
     return docker_file.exists()
 
 
-def python_dockerfile(build_dir: Path) -> bool:
-    return False
+def _detect_python_start_command(
+    build_dir: Path, deps_text: str
+) -> tuple[str, list[str]]:
+    extra_pkgs: list[str] = []
+
+    # 1. Explicit Procfile web process
+    procfile = build_dir / "Procfile"
+    if procfile.exists():
+        for raw_line in procfile.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw_line.strip()
+            if line.startswith("web:"):
+                web_cmd = line.removeprefix("web:").strip()
+                if web_cmd:
+                    return f"exec {web_cmd}", extra_pkgs
+
+    # 2. Django (manage.py)
+    if (build_dir / "manage.py").exists():
+        wsgi_files = list(build_dir.glob("*/wsgi.py"))
+        if wsgi_files:
+            django_pkg = wsgi_files[0].parent.name
+            if "gunicorn" not in deps_text:
+                extra_pkgs.append("gunicorn")
+            return (
+                f"exec gunicorn {django_pkg}.wsgi:application --bind 0.0.0.0:${{PORT}}",
+                extra_pkgs,
+            )
+        return "exec python manage.py runserver 0.0.0.0:${PORT}", extra_pkgs
+
+    candidate_files: list[tuple[Path, str]] = [
+        (build_dir / "main.py", "main"),
+        (build_dir / "app.py", "app"),
+        (build_dir / "server.py", "server"),
+        (build_dir / "api.py", "api"),
+        (build_dir / "run.py", "run"),
+        (build_dir / "wsgi.py", "wsgi"),
+        (build_dir / "asgi.py", "asgi"),
+        (build_dir / "app" / "main.py", "app.main"),
+        (build_dir / "src" / "main.py", "src.main"),
+        (build_dir / "api" / "index.py", "api.index"),
+        (build_dir / "api" / "main.py", "api.main"),
+        (build_dir / "app" / "__init__.py", "app"),
+    ]
+
+    fastapi_re = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:FastAPI|Starlette)\s*\(", re.MULTILINE)
+    flask_re = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Flask\s*\(", re.MULTILINE)
+    flask_factory_re = re.compile(r"^\s*def\s+create_app\s*\(", re.MULTILINE)
+
+    # 3. FastAPI / Starlette ASGI app detection
+    for file_path, module_name in candidate_files:
+        if not file_path.exists():
+            continue
+        source = file_path.read_text(encoding="utf-8", errors="ignore")
+        match = fastapi_re.search(source)
+        if match or ("fastapi" in deps_text and "app =" in source):
+            app_var = match.group(1) if match else "app"
+            if "uvicorn" not in deps_text:
+                extra_pkgs.append("uvicorn")
+            return (
+                f"exec uvicorn {module_name}:{app_var} --host 0.0.0.0 --port ${{PORT}}",
+                extra_pkgs,
+            )
+
+    # 4. Flask WSGI app detection
+    for file_path, module_name in candidate_files:
+        if not file_path.exists():
+            continue
+        source = file_path.read_text(encoding="utf-8", errors="ignore")
+        match = flask_re.search(source)
+        if match:
+            app_var = match.group(1)
+            if "gunicorn" not in deps_text:
+                extra_pkgs.append("gunicorn")
+            return (
+                f"exec gunicorn {module_name}:{app_var} --bind 0.0.0.0:${{PORT}}",
+                extra_pkgs,
+            )
+        if "flask" in deps_text and flask_factory_re.search(source):
+            if "gunicorn" not in deps_text:
+                extra_pkgs.append("gunicorn")
+            return (
+                f"exec gunicorn '{module_name}:create_app()' --bind 0.0.0.0:${{PORT}}",
+                extra_pkgs,
+            )
+
+    # 5. Plain Python entrypoint script
+    for script_name in ("main.py", "app.py", "server.py", "run.py", "app/main.py", "src/main.py"):
+        if (build_dir / script_name).exists():
+            return f"exec python {script_name}", extra_pkgs
+
+    raise UnsupportedStackError(
+        "Unsupported project: please add a valid repository for the selected stack (Python). "
+        "Could not find a Python web entrypoint (e.g. main.py, app.py, manage.py, or Procfile)."
+    )
 
 
-def prepare_dockerfile(build_dir: Path, stack: str, port: int | str | None = 3000) -> bool:
-    normalized_port = normalize_port(port)
-    if stack == "node":
-        logger.info("Preparing Node Dockerfile for %s", build_dir)
-        created = node_dockerfile(build_dir, port=normalized_port)
-    elif stack == "python":
-        logger.info("Preparing Python Dockerfile for %s", build_dir)
-        created = python_dockerfile(build_dir)
-    elif stack == "dockerfile":
-        return True
+def python_dockerfile(build_dir: Path, port: int = 8000) -> bool:
+    normalized_port = normalize_port(port, default=8000)
+    docker_file = build_dir / "Dockerfile"
+
+    has_requirements = (build_dir / "requirements.txt").exists()
+    has_pyproject = (build_dir / "pyproject.toml").exists()
+    if not has_requirements and not has_pyproject:
+        raise UnsupportedStackError(
+            "Unsupported project: please add a valid repository for the selected stack (Python). "
+            "Missing requirements.txt or pyproject.toml."
+        )
+
+    deps_parts: list[str] = []
+    if has_requirements:
+        deps_parts.append(
+            (build_dir / "requirements.txt").read_text(encoding="utf-8", errors="ignore")
+        )
+    if has_pyproject:
+        deps_parts.append(
+            (build_dir / "pyproject.toml").read_text(encoding="utf-8", errors="ignore")
+        )
+    deps_text = "\n".join(deps_parts).lower()
+
+    start_shell_cmd, extra_pkgs = _detect_python_start_command(build_dir, deps_text)
+    extra_str = f" {' '.join(extra_pkgs)}" if extra_pkgs else ""
+
+    lines = [
+        "FROM python:3.12-slim",
+        "WORKDIR /app",
+        "ENV PYTHONDONTWRITEBYTECODE=1",
+        "ENV PYTHONUNBUFFERED=1",
+        f"ENV PORT={normalized_port}",
+        "ENV HOST=0.0.0.0",
+        f'ENV GUNICORN_CMD_ARGS="--bind=0.0.0.0:{normalized_port}"',
+        "RUN useradd -m -u 1001 appuser",
+    ]
+
+    if has_requirements:
+        lines.extend(
+            [
+                "COPY requirements.txt ./",
+                f"RUN pip install --no-cache-dir -r requirements.txt{extra_str}",
+                "COPY --chown=appuser:appuser . .",
+            ]
+        )
     else:
-        raise UnsupportedStackError(f"Unknown stack: {stack}")
+        lines.extend(
+            [
+                "COPY --chown=appuser:appuser . .",
+                f"RUN pip install --no-cache-dir .{extra_str}",
+            ]
+        )
 
-    if not created:
-        raise DockerfileGenerationError(f"Failed to generate Dockerfile for {stack} stack.")
-    return True
+    escaped_cmd = start_shell_cmd.replace('"', '\\"')
+    lines.extend(
+        [
+            "USER appuser",
+            f"EXPOSE {normalized_port}",
+            f'CMD ["sh", "-c", "{escaped_cmd}"]',
+        ]
+    )
+
+    docker_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return docker_file.exists()
 
 
-def inspect_repo(build_dir: Path) -> str:
-    if (build_dir / "Dockerfile").exists():
-        return "dockerfile"
-    if (build_dir / "package.json").exists():
+def detect_repo_stack(build_dir: Path) -> str:
+    """Auto-detect stack for legacy projects where stack was not explicitly selected."""
+    pkg_path = build_dir / "package.json"
+    pkg_json: dict | None = None
+    if pkg_path.exists():
+        try:
+            parsed = json.loads(pkg_path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                pkg_json = parsed
+        except json.JSONDecodeError:
+            pkg_json = None
+
+    root_files = {p.name for p in build_dir.iterdir() if p.name != ".git"}
+    has_next, has_nest, has_react, _, _ = _detect_js_flavors(root_files, pkg_json)
+    if has_next:
+        return "nextjs"
+    if has_nest:
+        return "nestjs"
+    if has_react:
+        return "react"
+    if pkg_json is not None:
         return "node"
-    if (build_dir / "requirements.txt").exists():
+    if (build_dir / "requirements.txt").exists() or (build_dir / "pyproject.toml").exists():
         return "python"
     raise UnsupportedStackError(
-        "Unsupported project stack: no Dockerfile, package.json, or requirements.txt found."
+        "Unsupported project stack: no supported framework manifest found."
     )
+
+
+def prepare_dockerfile(
+    build_dir: Path,
+    selected_stack: str | None,
+    port: int | str | None = 3000,
+) -> bool:
+    stack_key = normalize_stack(selected_stack) if selected_stack else detect_repo_stack(build_dir)
+
+    all_paths: set[str] = set()
+    for p in build_dir.rglob("*"):
+        if ".git" in p.parts or "node_modules" in p.parts:
+            continue
+        if p.is_file():
+            all_paths.add(p.relative_to(build_dir).as_posix())
+
+    pkg_json: dict | None = None
+    pkg_file = build_dir / "package.json"
+    if pkg_file.exists():
+        try:
+            parsed = json.loads(pkg_file.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                pkg_json = parsed
+        except json.JSONDecodeError as err:
+            raise UnsupportedStackError("Invalid package.json in repository root.") from err
+
+    validate_stack_manifest(
+        all_paths=all_paths,
+        pkg_json=pkg_json,
+        selected_stack=stack_key,
+    )
+
+    # Preserve custom Dockerfile if repository already ships one after passing stack check
+    if (build_dir / "Dockerfile").exists():
+        logger.info("Using repository's existing Dockerfile for %s project", stack_key)
+        return True
+
+    default_port = 8000 if stack_key == "python" else 3000
+    normalized_port = normalize_port(port, default=default_port)
+
+    generators: dict[str, Callable[[Path, int], bool]] = {
+        "nextjs": nextjs_dockerfile,
+        "react": react_dockerfile,
+        "nestjs": nestjs_dockerfile,
+        "node": node_dockerfile,
+        "python": python_dockerfile,
+    }
+    generator = generators[stack_key]
+    logger.info("Generating %s Dockerfile (port=%s) in %s", stack_key, normalized_port, build_dir)
+    created = generator(build_dir, normalized_port)
+    if not created:
+        raise DockerfileGenerationError(
+            f"Failed to generate Dockerfile for {SUPPORTED_STACKS[stack_key]}."
+        )
+    return True
 
 
 def handle_remove_error(func: Callable[[str], object], path: str, exc: BaseException) -> None:
@@ -140,12 +745,8 @@ def clone_repo(
     repo_url: str,
     deployment_id: str,
     on_log: Callable[[str], None] | None = None,
-) -> tuple[Path, str, str]:
-    cleaned_url = repo_url.strip().rstrip("/")
-    if not cleaned_url.startswith("https://github.com/"):
-        raise InvalidRepoURLError("Repository URL must start with https://github.com/")
-
-    repo_name = cleaned_url.split("/")[-1].removesuffix(".git").lower()
+) -> tuple[Path, str]:
+    canonical_url, repo_name = normalize_github_repo_url(repo_url)
     folder = Path("builds") / f"{repo_name}-{deployment_id}"
     if folder.exists():
         shutil.rmtree(folder, onexc=handle_remove_error)
@@ -154,13 +755,19 @@ def clone_repo(
 
     build_dir = folder.resolve()
     build_dir.parent.mkdir(parents=True, exist_ok=True)
+    git_env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GCM_INTERACTIVE": "never",
+    }
     try:
         with subprocess.Popen(
-            ["git", "clone", "--depth", "1", cleaned_url, str(build_dir)],
+            ["git", "clone", "--depth", "1", canonical_url, str(build_dir)],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            env=git_env,
         ) as process:
             assert process.stdout is not None
             for line in process.stdout:
@@ -171,11 +778,10 @@ def clone_repo(
             return_code = process.wait(timeout=180)
             if return_code != 0:
                 raise GitCloneError(
-                    f"Git clone failed with exit code {return_code}. Check if the repo exists and is public."
+                    "Git clone failed. Since this is a portfolio project, please make sure the GitHub repository exists and is public."
                 )
 
-        stack = inspect_repo(build_dir)
-        return build_dir, stack, repo_name
+        return build_dir, repo_name
     except subprocess.TimeoutExpired as err:
         raise GitCloneError("Git clone timed out after 180 seconds.") from err
 

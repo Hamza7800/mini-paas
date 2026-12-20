@@ -4,6 +4,21 @@ export interface ApiResponse<T> {
   data: T;
 }
 
+export type ProjectStack = "nextjs" | "react" | "nestjs" | "node" | "python";
+
+export const STACK_LABELS: Record<ProjectStack, string> = {
+  nextjs: "Next.js",
+  react: "React",
+  nestjs: "NestJS",
+  node: "Node.js",
+  python: "Python",
+};
+
+export function formatStackLabel(stack: string | null | undefined): string {
+  if (!stack) return "Node.js";
+  return STACK_LABELS[stack as ProjectStack] ?? stack;
+}
+
 export type DeploymentStatus =
   | "queued"
   | "cloning"
@@ -37,6 +52,7 @@ export interface ProjectCreateData {
   project_id: string;
   name: string;
   repo_url: string;
+  stack: ProjectStack;
   port: number;
   status: DeploymentStatus;
 }
@@ -67,6 +83,7 @@ export interface ProjectSummary {
   id: string;
   name: string;
   repoUrl: string;
+  stack?: ProjectStack | string;
   internalPort: number;
   subdomain: string | null;
   createdAt: string;
@@ -98,6 +115,7 @@ export interface DeploymentDetail {
   project_id: string;
   project_name: string;
   repo_url: string;
+  stack?: ProjectStack | string;
   internal_port: number;
   port: number;
   status: DeploymentStatus;

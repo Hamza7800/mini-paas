@@ -1,11 +1,15 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl
+
+ProjectStackLiteral = Literal["nextjs", "react", "nestjs", "node", "python"]
 
 
 class ProjectCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     repoUrl: HttpUrl
+    stack: ProjectStackLiteral
     internalPort: int = Field(default=3000, ge=1, le=65535)
 
 
@@ -14,6 +18,7 @@ class ProjectData(BaseModel):
     project_id: str
     name: str
     repo_url: str
+    stack: str
     port: int
     status: str
 
@@ -22,6 +27,7 @@ class ProjectSchema(BaseModel):
     id: str
     name: str
     repoUrl: str
+    stack: str = "node"
     internalPort: int
     subdomain: str | None = None
     createdAt: datetime

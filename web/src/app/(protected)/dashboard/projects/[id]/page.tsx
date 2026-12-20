@@ -30,7 +30,7 @@ import {
   useStartDeployment,
   useStopDeployment,
 } from "@/hooks/use-project";
-import { isDeploymentInProgress } from "@/lib/types";
+import { formatStackLabel, isDeploymentInProgress } from "@/lib/types";
 import { useRouter } from "nextjs-toploader/app";
 
 const statusMap: Record<
@@ -172,6 +172,11 @@ export default function ProjectDetails() {
               <h1 className="text-2xl font-bold tracking-tight">
                 {project?.name ?? "Project"}
               </h1>
+              {project?.stack && (
+                <Chip size="sm" variant="secondary">
+                  {formatStackLabel(project.stack)}
+                </Chip>
+              )}
               {activeDeployment ? (
                 <Chip size="sm" variant="soft" color="success">
                   <span className="flex items-center gap-1.5">

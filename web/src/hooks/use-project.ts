@@ -106,6 +106,7 @@ export const useCreateProject = () => {
       const res = await projectApi.create({
         name: parsed.data.name,
         repoUrl: parsed.data.repoUrl,
+        stack: parsed.data.stack,
         internalPort: parsed.data.internalPort,
       });
 

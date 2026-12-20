@@ -7,7 +7,15 @@ import {
   formatStackLabel,
   isDeploymentInProgress,
 } from "@/lib/types";
-import { Button, Card, Chip, Input, TextField, toast } from "@heroui/react";
+import {
+  Button,
+  Card,
+  Chip,
+  Input,
+  Tabs,
+  TextField,
+  toast,
+} from "@heroui/react";
 import {
   ArrowUpRight,
   Clock,
@@ -155,25 +163,32 @@ const Projects = () => {
             </TextField>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                { id: "all", label: "All" },
-                { id: "live", label: "Live" },
-                { id: "deploying", label: "Deploying" },
-                { id: "offline", label: "Offline" },
-              ] as { id: FilterTab; label: string }[]
-            ).map((tab) => (
-              <Button
-                key={tab.id}
-                size="sm"
-                variant={filter === tab.id ? "primary" : "secondary"}
-                onClick={() => setFilter(tab.id)}
-              >
-                {tab.label}
-              </Button>
-            ))}
-          </div>
+          <Tabs
+            className="w-full sm:max-w-md"
+            selectedKey={filter}
+            onSelectionChange={(key) => setFilter(String(key) as FilterTab)}
+          >
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="Filter projects by status">
+                <Tabs.Tab id="all">
+                  All
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="live">
+                  Live
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="deploying">
+                  Deploying
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+                <Tabs.Tab id="offline">
+                  Offline
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+          </Tabs>
         </div>
       )}
 
@@ -294,7 +309,7 @@ const Projects = () => {
                 </Card.Header>
 
                 <Card.Content className="p-0 space-y-2.5 text-xs text-muted-foreground">
-                  <div className="flex items-center justify-between rounded-md bg-muted/40 px-3 py-2 gap-2">
+                  <div className="flex items-center justify-between rounded-md bg-surface-secondary px-3 py-2 gap-2">
                     <span className="flex items-center gap-1.5 shrink-0">
                       <Globe className="h-3.5 w-3.5" />
                       Endpoint

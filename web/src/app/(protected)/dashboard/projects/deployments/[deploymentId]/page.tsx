@@ -461,7 +461,7 @@ const DeploymentsDetails = () => {
         {hasOtherLiveDeployment &&
           data.project_live_url &&
           (inProgress || isFailed) && (
-            <div className="rounded-lg border bg-muted/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="rounded-lg border bg-surface-secondary px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <span className="flex items-center gap-2 text-foreground">
                 <ShieldCheck className="h-4 w-4 text-primary shrink-0" />
                 {inProgress
@@ -522,7 +522,7 @@ const DeploymentsDetails = () => {
               className={`rounded-md px-3.5 py-2.5 text-xs ${
                 isFailed
                   ? "bg-danger/10 text-danger"
-                  : "bg-muted/40 text-muted-foreground"
+                  : "bg-surface-secondary text-muted-foreground"
               }`}
             >
               {liveMessage ??
@@ -616,119 +616,116 @@ const DeploymentsDetails = () => {
         </div>
       </Card>
 
-      {/* Vercel-Style Logs Console Card with HeroUI Tabs */}
-      <Card className="p-0 overflow-hidden">
+      {/* Vercel-Style Logs Console Card with Official HeroUI Tabs */}
+      <Card className="p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Terminal className="h-4 w-4 text-foreground shrink-0" />
+            <h2 className="text-sm font-semibold">Logs</h2>
+          </div>
+
+          {/* Console Toolbar */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative w-44 sm:w-52">
+              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+              <TextField
+                aria-label="Filter log lines"
+                value={logFilter}
+                onChange={setLogFilter}
+              >
+                <Input
+                  variant="secondary"
+                  placeholder="Filter logs..."
+                  className="pl-8 h-8 text-xs"
+                />
+              </TextField>
+            </div>
+
+            {logTab === "runtime" && data.has_container && (
+              <Button
+                size="sm"
+                variant={liveRuntimeTail ? "primary" : "secondary"}
+                onPress={() => setLiveRuntimeTail((v) => !v)}
+              >
+                {liveRuntimeTail ? (
+                  <>
+                    <Pause className="mr-1 h-3 w-3" />
+                    Live
+                  </>
+                ) : (
+                  <>
+                    <Play className="mr-1 h-3 w-3" />
+                    Paused
+                  </>
+                )}
+              </Button>
+            )}
+
+            <Button
+              size="sm"
+              variant={autoFollow ? "primary" : "secondary"}
+              onPress={() => setAutoFollow((v) => !v)}
+            >
+              <ArrowDown className="mr-1 h-3 w-3" />
+              Follow
+            </Button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              onPress={() => {
+                if (logTab === "build") {
+                  void refetchBuildLogs();
+                } else {
+                  void refetchRuntimeLogs();
+                }
+              }}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  isBuildLogsRefetching || isRuntimeLogsRefetching
+                    ? "animate-spin"
+                    : ""
+                }`}
+              />
+            </Button>
+
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={filteredLines.length === 0}
+              onPress={() => {
+                void navigator.clipboard.writeText(filteredLines.join("\n"));
+                toast("Logs copied to clipboard", { variant: "success" });
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        </div>
+
         <Tabs
+          className="w-full"
           selectedKey={logTab}
           onSelectionChange={(key) => {
             setLogTab(key === "runtime" ? "runtime" : "build");
           }}
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 border-b bg-muted/20">
-            <div className="flex items-center gap-3">
-              <Terminal className="h-4 w-4 text-primary shrink-0" />
-              <Tabs.ListContainer>
-                <Tabs.List aria-label="Deployment logs">
-                  <Tabs.Tab id="build">
-                    Build Logs
-                    {inProgress && (
-                      <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-primary animate-ping inline-block" />
-                    )}
-                    <Tabs.Indicator />
-                  </Tabs.Tab>
-                  <Tabs.Tab id="runtime">
-                    Runtime Logs
-                    {isLive && (
-                      <span className="ml-1.5 h-1.5 w-1.5 rounded-full bg-success inline-block" />
-                    )}
-                    <Tabs.Indicator />
-                  </Tabs.Tab>
-                </Tabs.List>
-              </Tabs.ListContainer>
-            </div>
+          <Tabs.ListContainer className="max-w-xs">
+            <Tabs.List aria-label="Deployment logs">
+              <Tabs.Tab id="build">
+                Build Logs
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="runtime">
+                Runtime Logs
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
 
-            {/* Console Toolbar */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative w-44 sm:w-52">
-                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-                <TextField
-                  aria-label="Filter log lines"
-                  value={logFilter}
-                  onChange={setLogFilter}
-                >
-                  <Input
-                    variant="secondary"
-                    placeholder="Filter logs..."
-                    className="pl-8 h-8 text-xs"
-                  />
-                </TextField>
-              </div>
-
-              {logTab === "runtime" && data.has_container && (
-                <Button
-                  size="sm"
-                  variant={liveRuntimeTail ? "primary" : "secondary"}
-                  onClick={() => setLiveRuntimeTail((v) => !v)}
-                >
-                  {liveRuntimeTail ? (
-                    <>
-                      <Pause className="mr-1 h-3 w-3" />
-                      Live
-                    </>
-                  ) : (
-                    <>
-                      <Play className="mr-1 h-3 w-3" />
-                      Paused
-                    </>
-                  )}
-                </Button>
-              )}
-
-              <Button
-                size="sm"
-                variant={autoFollow ? "primary" : "secondary"}
-                onClick={() => setAutoFollow((v) => !v)}
-              >
-                <ArrowDown className="mr-1 h-3 w-3" />
-                Follow
-              </Button>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => {
-                  if (logTab === "build") {
-                    void refetchBuildLogs();
-                  } else {
-                    void refetchRuntimeLogs();
-                  }
-                }}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${
-                    isBuildLogsRefetching || isRuntimeLogsRefetching
-                      ? "animate-spin"
-                      : ""
-                  }`}
-                />
-              </Button>
-
-              <Button
-                size="sm"
-                variant="secondary"
-                isDisabled={filteredLines.length === 0}
-                onClick={() => {
-                  void navigator.clipboard.writeText(filteredLines.join("\n"));
-                  toast("Logs copied to clipboard", { variant: "success" });
-                }}
-              >
-                <Copy className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          </div>
-
-          <Tabs.Panel id="build" className="p-0">
-            <div className="bg-zinc-950 text-zinc-200 font-mono text-xs h-[420px] overflow-y-auto p-4 space-y-1 selection:bg-primary/30">
+          <Tabs.Panel className="pt-4 p-0" id="build">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-200 font-mono text-xs h-[420px] overflow-y-auto p-4 space-y-1 selection:bg-white/20">
               {isBuildLogsLoading && filteredLines.length === 0 ? (
                 <div className="h-full flex items-center justify-center gap-2 text-zinc-400">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -742,11 +739,11 @@ const DeploymentsDetails = () => {
                       <span>Waiting for worker log stream...</span>
                     </>
                   ) : logFilter ? (
-                    <span>No build log lines match &ldquo;{logFilter}&rdquo;.</span>
-                  ) : (
                     <span>
-                      No build logs recorded for this deployment.
+                      No build log lines match &ldquo;{logFilter}&rdquo;.
                     </span>
+                  ) : (
+                    <span>No build logs recorded for this deployment.</span>
                   )}
                 </div>
               ) : (
@@ -772,8 +769,8 @@ const DeploymentsDetails = () => {
             </div>
           </Tabs.Panel>
 
-          <Tabs.Panel id="runtime" className="p-0">
-            <div className="bg-zinc-950 text-zinc-200 font-mono text-xs h-[420px] overflow-y-auto p-4 space-y-1 selection:bg-primary/30">
+          <Tabs.Panel className="pt-4 p-0" id="runtime">
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-200 font-mono text-xs h-[420px] overflow-y-auto p-4 space-y-1 selection:bg-white/20">
               {isRuntimeLogsLoading && filteredLines.length === 0 ? (
                 <div className="h-full flex items-center justify-center gap-2 text-zinc-400">
                   <Loader2 className="h-4 w-4 animate-spin" />

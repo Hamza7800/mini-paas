@@ -12,8 +12,6 @@ import {
   GitBranch,
   Globe,
   History,
-  KeyRound,
-  Layers,
   Loader2,
   Play,
   Rocket,
@@ -31,6 +29,7 @@ import {
   Button,
   Card,
   Chip,
+  Tabs,
   toast,
 } from "@heroui/react";
 import { useDeploymentEvents } from "@/hooks/use-deployment-events";
@@ -119,7 +118,7 @@ export default function ProjectDetails() {
 
   const deploymentsList = Array.isArray(deploymentsData) ? deploymentsData : [];
   const inProgressDeployment = deploymentsList.find((d) =>
-    isDeploymentInProgress(d.status)
+    isDeploymentInProgress(d.status),
   );
   const activeDeployment =
     deploymentsList.find((d) => d.isActive) ??
@@ -131,15 +130,11 @@ export default function ProjectDetails() {
     !activeDeployment && !inProgressDeployment
       ? deploymentsList.find(
           (d) =>
-            d.hasContainer &&
-            (d.status === "stopped" || d.status === "exited")
+            d.hasContainer && (d.status === "stopped" || d.status === "exited"),
         )
       : undefined;
 
-  useDeploymentEvents(
-    inProgressDeployment?.id,
-    Boolean(inProgressDeployment)
-  );
+  useDeploymentEvents(inProgressDeployment?.id, Boolean(inProgressDeployment));
 
   const isActionBusy =
     newDep.isPending ||
@@ -192,7 +187,7 @@ export default function ProjectDetails() {
         onSuccess: (created) => {
           router.push(`/dashboard/projects/deployments/${created.id}`);
         },
-      }
+      },
     );
   };
 
@@ -206,36 +201,36 @@ export default function ProjectDetails() {
         Projects
       </Link>
 
-      {/* Project Sub-Navigation */}
-      <div className="flex items-center justify-between border-b pb-3 gap-2 flex-wrap">
-        <div className="flex items-center gap-2">
-          <Link href={`/dashboard/projects/${id}`}>
-            <Button size="sm" variant="primary">
-              <Layers className="mr-1.5 h-3.5 w-3.5" />
-              Deployments
-              <Chip size="sm" variant="soft" className="ml-1.5">
-                {deploymentsList.length}
-              </Chip>
-            </Button>
-          </Link>
-          <Link href={`/dashboard/projects/${id}/environment`}>
-            <Button size="sm" variant="secondary">
-              <KeyRound className="mr-1.5 h-3.5 w-3.5" />
-              Environment
-              {project?.envCount ? (
-                <Chip size="sm" variant="soft" className="ml-1.5">
-                  {project.envCount}
-                </Chip>
-              ) : null}
-            </Button>
-          </Link>
-        </div>
+      {/* Official HeroUI Tabs for Project Sub-Navigation */}
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <Tabs
+          className="w-full max-w-sm"
+          selectedKey="deployments"
+          onSelectionChange={(key) => {
+            if (key === "environment") {
+              router.push(`/dashboard/projects/${id}/environment`);
+            }
+          }}
+        >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="Project sections">
+              <Tabs.Tab id="deployments">
+                Deployments ({deploymentsList.length})
+                <Tabs.Indicator />
+              </Tabs.Tab>
+              <Tabs.Tab id="environment">
+                Environment{project?.envCount ? ` (${project.envCount})` : ""}
+                <Tabs.Indicator />
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs.ListContainer>
+        </Tabs>
 
         <Button
           size="sm"
           variant="outline"
           isDisabled={isActionBusy || Boolean(inProgressDeployment)}
-          onClick={() => setConfirmDeleteProject(true)}
+          onPress={() => setConfirmDeleteProject(true)}
         >
           <Trash2 className="mr-1.5 h-3.5 w-3.5 text-danger" />
           Delete Project
@@ -255,11 +250,7 @@ export default function ProjectDetails() {
               Redeploy to apply them with zero downtime.
             </Alert.Description>
           </Alert.Content>
-          <Button
-            size="sm"
-            isDisabled={isActionBusy}
-            onClick={handleRedeploy}
-          >
+          <Button size="sm" isDisabled={isActionBusy} onClick={handleRedeploy}>
             <Rocket className="mr-1.5 h-3.5 w-3.5" />
             Redeploy Now
           </Button>
@@ -410,7 +401,7 @@ export default function ProjectDetails() {
         </div>
 
         {/* Clean Single-Row Status Strip */}
-        <div className="rounded-lg border bg-muted/20 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <div className="rounded-lg border bg-surface-secondary px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
           {activeDeployment && liveUrl ? (
             inProgressDeployment ? (
               <>

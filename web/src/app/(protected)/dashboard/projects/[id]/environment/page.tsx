@@ -28,7 +28,6 @@ import {
   EyeOff,
   FileText,
   KeyRound,
-  Layers,
   Loader2,
   Lock,
   Pencil,
@@ -164,7 +163,7 @@ export default function ProjectEnvironmentPage() {
   const parsedBulk = useMemo(() => parseDotEnvText(bulkText), [bulkText]);
 
   const inProgressBuild = isDeploymentInProgress(
-    project?.latestStatus ?? project?.status
+    project?.latestStatus ?? project?.status,
   );
 
   const triggerRedeploy = () => {
@@ -175,13 +174,13 @@ export default function ProjectEnvironmentPage() {
         onSuccess: (created) => {
           router.push(`/dashboard/projects/deployments/${created.id}`);
         },
-      }
+      },
     );
   };
 
   const notifyEnvChangedWithRedeployToast = (
     headline: string,
-    shouldPromptRedeploy: boolean
+    shouldPromptRedeploy: boolean,
   ) => {
     if (shouldPromptRedeploy && !inProgressBuild) {
       toast.warning(headline, {
@@ -306,7 +305,7 @@ export default function ProjectEnvironmentPage() {
           setRevealedMap({});
           notifyEnvChangedWithRedeployToast(
             `Imported ${parsedBulk.items.length} variable(s)`,
-            res.data.hasDeployments
+            res.data.hasDeployments,
           );
         },
       });
@@ -320,7 +319,7 @@ export default function ProjectEnvironmentPage() {
     }
     if (!ENV_KEY_REGEX.test(cleanedKey)) {
       setFormError(
-        "Use letters, numbers, and underscores only (must not start with a number)."
+        "Use letters, numbers, and underscores only (must not start with a number).",
       );
       return;
     }
@@ -349,10 +348,10 @@ export default function ProjectEnvironmentPage() {
             });
             notifyEnvChangedWithRedeployToast(
               `Updated ${cleanedKey}`,
-              res.data.hasDeployments
+              res.data.hasDeployments,
             );
           },
-        }
+        },
       );
     } else {
       createEnv.mutate(
@@ -367,10 +366,10 @@ export default function ProjectEnvironmentPage() {
             setRevealedMap({});
             notifyEnvChangedWithRedeployToast(
               `Saved ${cleanedKey}`,
-              res.data.hasDeployments
+              res.data.hasDeployments,
             );
           },
-        }
+        },
       );
     }
   };
@@ -410,6 +409,115 @@ export default function ProjectEnvironmentPage() {
     );
   }
 
+  const renderSingleVariableFields = () => (
+    <div className="space-y-4 text-foreground">
+      <TextField
+        isRequired
+        value={varKey}
+        onChange={(val) => {
+          setFormError(null);
+          if (!editingItem && val.includes("=") && val.includes("\n")) {
+            setBulkText(val);
+            setDrawerMode("bulk");
+            return;
+          }
+          if (!editingItem && val.includes("=") && !varValue) {
+            const eq = val.indexOf("=");
+            const k = val.slice(0, eq).trim();
+            const v = val
+              .slice(eq + 1)
+              .trim()
+              .replace(/^['"]|['"]$/g, "");
+            if (ENV_KEY_REGEX.test(k)) {
+              setVarKey(k);
+              setVarValue(v);
+              return;
+            }
+          }
+          setVarKey(val);
+        }}
+      >
+        <Label htmlFor="env-key-input">Name</Label>
+        <Input
+          id="env-key-input"
+          variant="secondary"
+          placeholder="DATABASE_URL"
+          className="font-mono"
+        />
+      </TextField>
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="env-val-input">Value</Label>
+          {varIsSecret && (
+            <button
+              type="button"
+              onClick={() => setShowDrawerValue((s) => !s)}
+              className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+            >
+              {showDrawerValue ? (
+                <>
+                  <EyeOff className="h-3 w-3" /> Hide
+                </>
+              ) : (
+                <>
+                  <Eye className="h-3 w-3" /> Show
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {revealEnv.isPending && editingItem ? (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Decrypting current value...
+          </div>
+        ) : varIsSecret && !showDrawerValue ? (
+          <TextField value={varValue} onChange={setVarValue}>
+            <Input
+              id="env-val-input"
+              type="password"
+              variant="secondary"
+              placeholder="Enter secret value..."
+              className="font-mono"
+            />
+          </TextField>
+        ) : (
+          <TextField value={varValue} onChange={setVarValue}>
+            <TextArea
+              id="env-val-input"
+              variant="secondary"
+              rows={4}
+              placeholder="Enter variable value..."
+              className="font-mono text-xs"
+            />
+          </TextField>
+        )}
+      </div>
+
+      <div className="rounded-lg border bg-surface-secondary p-3.5 flex items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-medium text-foreground">
+            Mask value as secret
+          </p>
+          <p className="text-[11px] text-muted-foreground">
+            Hides plaintext in the dashboard unless revealed.
+          </p>
+        </div>
+        <Switch
+          isSelected={varIsSecret}
+          onChange={setVarIsSecret}
+          aria-label="Mask value as secret"
+        >
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch>
+      </div>
+    </div>
+  );
+
   return (
     <div className="w-full max-w-4xl mx-auto px-4 py-8 space-y-6">
       <Link
@@ -420,456 +528,361 @@ export default function ProjectEnvironmentPage() {
         Projects
       </Link>
 
-      {/* Project Title + Sub-Navigation */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl font-bold tracking-tight">
-                {project?.name ?? "Project"}
-              </h1>
-              {project?.stack && (
-                <Chip size="sm" variant="secondary">
-                  {formatStackLabel(project.stack)}
-                </Chip>
-              )}
-              <Chip size="sm" variant="soft" color="accent">
-                <span className="flex items-center gap-1">
-                  <ShieldCheck className="h-3 w-3" />
-                  AES-256-GCM
-                </span>
+      {/* Project Title + Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-2xl font-bold tracking-tight">
+              {project?.name ?? "Project"}
+            </h1>
+            {project?.stack && (
+              <Chip size="sm" variant="secondary">
+                {formatStackLabel(project.stack)}
               </Chip>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Secrets are encrypted at rest and decrypted in memory only when
-              booting your isolated container.
-            </p>
+            )}
+            <Chip size="sm" variant="soft" color="success">
+              <span className="flex items-center gap-1">
+                <ShieldCheck className="h-3 w-3" />
+                AES-256-GCM
+              </span>
+            </Chip>
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => openCreateDrawer("bulk")}
-            >
-              <FileText className="mr-1.5 h-3.5 w-3.5" />
-              Import .env
-            </Button>
-            <Button size="sm" onClick={() => openCreateDrawer("single")}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
-              New Variable
-            </Button>
-          </div>
+          <p className="text-xs text-muted-foreground">
+            Secrets are encrypted at rest and decrypted in memory only when
+            booting your isolated container.
+          </p>
         </div>
 
-        {/* Shared Project Sub-Nav */}
-        <div className="flex items-center gap-2 border-b pb-3">
-          <Link href={`/dashboard/projects/${id}`}>
-            <Button size="sm" variant="secondary">
-              <Layers className="mr-1.5 h-3.5 w-3.5" />
-              Deployments
-            </Button>
-          </Link>
-          <Link href={`/dashboard/projects/${id}/environment`}>
-            <Button size="sm" variant="primary">
-              <KeyRound className="mr-1.5 h-3.5 w-3.5" />
-              Environment
-              <Chip size="sm" variant="soft" className="ml-1.5">
-                {envItems.length}
-              </Chip>
-            </Button>
-          </Link>
+        <div className="flex items-center gap-2 shrink-0">
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={() => openCreateDrawer("bulk")}
+          >
+            <FileText className="mr-1.5 h-3.5 w-3.5" />
+            Import .env
+          </Button>
+          <Button size="sm" onPress={() => openCreateDrawer("single")}>
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            New Variable
+          </Button>
         </div>
       </div>
 
-      {/* Unapplied Env Changes Redeploy Banner */}
-      {envData.needsRedeploy && !inProgressBuild && (
-        <Alert status="warning" className="items-center">
-          <Alert.Indicator />
-          <Alert.Content className="flex-1">
-            <Alert.Title className="font-semibold text-sm">
-              Redeployment required to apply changes
-            </Alert.Title>
-            <Alert.Description className="text-xs">
-              Environment variables were modified after your current deployment
-              started. Redeploy to inject the updated values with zero downtime.
-            </Alert.Description>
-          </Alert.Content>
-          <Button
-            size="sm"
-            isDisabled={newDep.isPending}
-            onClick={triggerRedeploy}
-          >
-            {newDep.isPending ? (
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Rocket className="mr-1.5 h-3.5 w-3.5" />
-            )}
-            Redeploy Now
-          </Button>
-        </Alert>
-      )}
+      {/* Official HeroUI Tabs for Project Navigation */}
+      <Tabs
+        className="w-full"
+        selectedKey="environment"
+        onSelectionChange={(key) => {
+          if (key === "deployments") {
+            router.push(`/dashboard/projects/${id}`);
+          }
+        }}
+      >
+        <Tabs.ListContainer className="max-w-sm">
+          <Tabs.List aria-label="Project sections">
+            <Tabs.Tab id="deployments">
+              Deployments
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab id="environment">
+              Environment ({envItems.length})
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.ListContainer>
 
-      {/* Search Bar */}
-      {envItems.length > 0 && (
-        <div className="relative max-w-xs">
-          <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
-          <TextField
-            aria-label="Filter environment variables"
-            value={searchQuery}
-            onChange={setSearchQuery}
-          >
-            <Input
-              variant="secondary"
-              placeholder="Filter by key..."
-              className="pl-9"
-            />
-          </TextField>
-        </div>
-      )}
-
-      {/* Variables List or Empty State */}
-      {envItems.length === 0 ? (
-        <Card className="p-12 flex flex-col items-center justify-center text-center border-dashed">
-          <div className="rounded-full bg-primary/10 p-3 mb-4 text-primary">
-            <KeyRound className="h-6 w-6" />
-          </div>
-          <h2 className="text-base font-semibold">
-            No environment variables configured
-          </h2>
-          <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-5">
-            Add API keys, database URLs, or configuration flags. All values are
-            encrypted with AES-256-GCM before being stored in PostgreSQL.
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={() => openCreateDrawer("bulk")}
-            >
-              <FileText className="mr-1.5 h-3.5 w-3.5" />
-              Paste .env File
-            </Button>
-            <Button size="sm" onClick={() => openCreateDrawer("single")}>
-              <Plus className="mr-1.5 h-3.5 w-3.5" />
-              New Variable
-            </Button>
-          </div>
-        </Card>
-      ) : (
-        <Card className="p-0 divide-y overflow-hidden">
-          {filteredItems.length === 0 ? (
-            <div className="p-8 text-center text-xs text-muted-foreground">
-              No variables matching &ldquo;{searchQuery}&rdquo;.
-            </div>
-          ) : (
-            filteredItems.map((item) => {
-              const revealedValue = revealedMap[item.id];
-              const isRevealed =
-                revealedValue !== undefined || !item.isSecret;
-              const displayValue =
-                revealedValue !== undefined
-                  ? revealedValue
-                  : item.maskedValue;
-
-              return (
-                <div
-                  key={item.id}
-                  className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/15 transition-colors"
-                >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-sm font-semibold text-foreground">
-                        {item.key}
-                      </span>
-                      {item.isSecret && (
-                        <Chip size="sm" variant="soft" color="default">
-                          <span className="flex items-center gap-1 text-[10px]">
-                            <Lock className="h-2.5 w-2.5" />
-                            Secret
-                          </span>
-                        </Chip>
-                      )}
-                      <span className="text-[11px] text-muted-foreground">
-                        Updated {formatDate(item.updatedAt ?? item.createdAt)}
-                      </span>
-                    </div>
-
-                    <p className="font-mono text-xs text-muted-foreground truncate max-w-xl">
-                      {displayValue}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {item.isSecret && (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        isDisabled={revealingId === item.id}
-                        onClick={() => {
-                          void handleToggleReveal(item);
-                        }}
-                      >
-                        {revealingId === item.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : isRevealed ? (
-                          <EyeOff className="h-3.5 w-3.5" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5" />
-                        )}
-                      </Button>
-                    )}
-
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        void handleCopyValue(item);
-                      }}
-                    >
-                      {copiedId === item.id ? (
-                        <Check className="h-3.5 w-3.5 text-success" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                    </Button>
-
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        void openEditDrawer(item);
-                      }}
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Button>
-
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5 text-danger" />
-                    </Button>
-                  </div>
-                </div>
-              );
-            })
+        <Tabs.Panel className="pt-4 space-y-6" id="environment">
+          {/* Unapplied Env Changes Redeploy Banner */}
+          {envData.needsRedeploy && !inProgressBuild && (
+            <Alert status="warning" className="items-center">
+              <Alert.Indicator />
+              <Alert.Content className="flex-1">
+                <Alert.Title className="font-semibold text-sm">
+                  Redeployment required to apply changes
+                </Alert.Title>
+                <Alert.Description className="text-xs">
+                  Environment variables were modified after your current
+                  deployment started. Redeploy to inject the updated values with
+                  zero downtime.
+                </Alert.Description>
+              </Alert.Content>
+              <Button
+                size="sm"
+                isDisabled={newDep.isPending}
+                onPress={triggerRedeploy}
+              >
+                {newDep.isPending ? (
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Rocket className="mr-1.5 h-3.5 w-3.5" />
+                )}
+                Redeploy Now
+              </Button>
+            </Alert>
           )}
-        </Card>
-      )}
 
-      {/* Right-Side HeroUI Drawer for Adding / Importing / Editing Variables */}
+          {/* Search Bar */}
+          {envItems.length > 0 && (
+            <div className="relative max-w-xs">
+              <Search className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none z-10" />
+              <TextField
+                aria-label="Filter environment variables"
+                value={searchQuery}
+                onChange={setSearchQuery}
+              >
+                <Input
+                  variant="secondary"
+                  placeholder="Filter by key..."
+                  className="pl-9"
+                />
+              </TextField>
+            </div>
+          )}
+
+          {/* Variables List or Empty State */}
+          {envItems.length === 0 ? (
+            <Card className="p-12 flex flex-col items-center justify-center text-center border-dashed">
+              <div className="rounded-full bg-surface-secondary p-3 mb-4 text-foreground">
+                <KeyRound className="h-6 w-6" />
+              </div>
+              <h2 className="text-base font-semibold">
+                No environment variables configured
+              </h2>
+              <p className="text-xs text-muted-foreground max-w-sm mt-1 mb-5">
+                Add API keys, database URLs, or configuration flags. All values
+                are encrypted with AES-256-GCM before being stored in
+                PostgreSQL.
+              </p>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onPress={() => openCreateDrawer("bulk")}
+                >
+                  <FileText className="mr-1.5 h-3.5 w-3.5" />
+                  Paste .env File
+                </Button>
+                <Button size="sm" onPress={() => openCreateDrawer("single")}>
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  New Variable
+                </Button>
+              </div>
+            </Card>
+          ) : (
+            <Card className="p-0 divide-y overflow-hidden">
+              {filteredItems.length === 0 ? (
+                <div className="p-8 text-center text-xs text-muted-foreground">
+                  No variables matching &ldquo;{searchQuery}&rdquo;.
+                </div>
+              ) : (
+                filteredItems.map((item) => {
+                  const revealedValue = revealedMap[item.id];
+                  const isRevealed =
+                    revealedValue !== undefined || !item.isSecret;
+                  const displayValue =
+                    revealedValue !== undefined
+                      ? revealedValue
+                      : item.maskedValue;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-surface-secondary/60 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-sm font-semibold text-foreground">
+                            {item.key}
+                          </span>
+                          {item.isSecret && (
+                            <Chip size="sm" variant="soft" color="default">
+                              <span className="flex items-center gap-1 text-[10px]">
+                                <Lock className="h-2.5 w-2.5" />
+                                Secret
+                              </span>
+                            </Chip>
+                          )}
+                          <span className="text-[11px] text-muted-foreground">
+                            Updated{" "}
+                            {formatDate(item.updatedAt ?? item.createdAt)}
+                          </span>
+                        </div>
+
+                        <p className="font-mono text-xs text-muted-foreground truncate max-w-xl">
+                          {displayValue}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.isSecret && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={revealingId === item.id}
+                            onPress={() => {
+                              void handleToggleReveal(item);
+                            }}
+                          >
+                            {revealingId === item.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : isRevealed ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                          </Button>
+                        )}
+
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => {
+                            void handleCopyValue(item);
+                          }}
+                        >
+                          {copiedId === item.id ? (
+                            <Check className="h-3.5 w-3.5 text-success" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onPress={() => {
+                            void openEditDrawer(item);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onPress={() => setDeleteTarget(item)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-danger" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </Card>
+          )}
+        </Tabs.Panel>
+      </Tabs>
+
+      {/* Official HeroUI Right-Side Drawer */}
       <Drawer isOpen={drawerOpen} onOpenChange={setDrawerOpen}>
         <Drawer.Backdrop>
-          <Drawer.Content placement="right" className="w-full max-w-md">
-            <Drawer.Dialog className="flex h-full flex-col">
+          <Drawer.Content placement="right">
+            <Drawer.Dialog>
               <Drawer.CloseTrigger />
-              <Drawer.Header className="border-b pb-4">
-                <Drawer.Heading className="text-lg font-semibold">
+              <Drawer.Header>
+                <Drawer.Heading>
                   {editingItem
                     ? `Edit ${editingItem.key}`
-                    : "Add Environment Variables"}
+                    : "Add Environment Variable"}
                 </Drawer.Heading>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Values are encrypted with AES-256-GCM before storage and never
-                  printed in build logs.
+                <p className="text-xs text-muted-foreground">
+                  Values are AES-256-GCM encrypted at rest and never printed in
+                  build logs.
                 </p>
               </Drawer.Header>
 
-              <Drawer.Body className="flex-1 overflow-y-auto py-5 space-y-5">
-                {!editingItem && (
-                  <Tabs
-                    selectedKey={drawerMode}
-                    onSelectionChange={(key) => {
-                      setDrawerMode(key === "bulk" ? "bulk" : "single");
-                      setFormError(null);
-                    }}
-                  >
-                    <Tabs.ListContainer>
-                      <Tabs.List aria-label="Variable input mode">
-                        <Tabs.Tab id="single">
-                          Single Variable
-                          <Tabs.Indicator />
-                        </Tabs.Tab>
-                        <Tabs.Tab id="bulk">
-                          Paste .env
-                          <Tabs.Indicator />
-                        </Tabs.Tab>
-                      </Tabs.List>
-                    </Tabs.ListContainer>
-                  </Tabs>
-                )}
-
-                {!editingItem && drawerMode === "bulk" ? (
-                  <div className="space-y-3">
-                    <TextField
-                      value={bulkText}
-                      onChange={(val) => {
-                        setBulkText(val);
+              <Drawer.Body>
+                <div className="space-y-4 pt-2">
+                  {editingItem ? (
+                    renderSingleVariableFields()
+                  ) : (
+                    <Tabs
+                      className="w-full"
+                      selectedKey={drawerMode}
+                      onSelectionChange={(key) => {
+                        setDrawerMode(key === "bulk" ? "bulk" : "single");
                         setFormError(null);
                       }}
                     >
-                      <Label htmlFor="bulk-env-input">.env Contents</Label>
-                      <TextArea
-                        id="bulk-env-input"
-                        variant="secondary"
-                        rows={10}
-                        placeholder={
-                          "DATABASE_URL=postgresql://user:pass@host:5432/db\nJWT_SECRET=super-secret-key\nNEXT_PUBLIC_APP_NAME=MiniPaaS"
-                        }
-                        className="font-mono text-xs"
-                      />
-                    </TextField>
+                      <Tabs.ListContainer>
+                        <Tabs.List aria-label="Variable input mode">
+                          <Tabs.Tab id="single">
+                            Single
+                            <Tabs.Indicator />
+                          </Tabs.Tab>
+                          <Tabs.Tab id="bulk">
+                            Paste .env
+                            <Tabs.Indicator />
+                          </Tabs.Tab>
+                        </Tabs.List>
+                      </Tabs.ListContainer>
 
-                    <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>
-                        Detected{" "}
-                        <strong className="text-foreground">
-                          {parsedBulk.items.length}
-                        </strong>{" "}
-                        valid variable(s)
-                      </span>
-                      <span>Existing keys will be updated</span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <TextField
-                      isRequired
-                      value={varKey}
-                      onChange={(val) => {
-                        setFormError(null);
-                        // Smart .env line paste detection when adding a new single variable!
-                        if (
-                          !editingItem &&
-                          val.includes("=") &&
-                          val.includes("\n")
-                        ) {
-                          setBulkText(val);
-                          setDrawerMode("bulk");
-                          return;
-                        }
-                        if (!editingItem && val.includes("=") && !varValue) {
-                          const eq = val.indexOf("=");
-                          const k = val.slice(0, eq).trim();
-                          const v = val
-                            .slice(eq + 1)
-                            .trim()
-                            .replace(/^['"]|['"]$/g, "");
-                          if (ENV_KEY_REGEX.test(k)) {
-                            setVarKey(k);
-                            setVarValue(v);
-                            return;
-                          }
-                        }
-                        setVarKey(val);
-                      }}
-                    >
-                      <Label htmlFor="env-key-input">Name</Label>
-                      <Input
-                        id="env-key-input"
-                        variant="secondary"
-                        placeholder="DATABASE_URL"
-                        className="font-mono"
-                      />
-                    </TextField>
+                      <Tabs.Panel className="pt-4" id="single">
+                        {renderSingleVariableFields()}
+                      </Tabs.Panel>
 
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <Label htmlFor="env-val-input">Value</Label>
-                        {varIsSecret && (
-                          <button
-                            type="button"
-                            onClick={() => setShowDrawerValue((s) => !s)}
-                            className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+                      <Tabs.Panel className="pt-4" id="bulk">
+                        <div className="space-y-3 text-foreground">
+                          <TextField
+                            value={bulkText}
+                            onChange={(val) => {
+                              setBulkText(val);
+                              setFormError(null);
+                            }}
                           >
-                            {showDrawerValue ? (
-                              <>
-                                <EyeOff className="h-3 w-3" /> Hide
-                              </>
-                            ) : (
-                              <>
-                                <Eye className="h-3 w-3" /> Show
-                              </>
-                            )}
-                          </button>
-                        )}
-                      </div>
+                            <Label htmlFor="bulk-env-input">
+                              .env Contents
+                            </Label>
+                            <TextArea
+                              id="bulk-env-input"
+                              variant="secondary"
+                              rows={9}
+                              placeholder={
+                                "DATABASE_URL=postgresql://user:pass@host:5432/db\nJWT_SECRET=super-secret-key\nNEXT_PUBLIC_APP_NAME=MiniPaaS"
+                              }
+                              className="font-mono text-xs"
+                            />
+                          </TextField>
 
-                      {revealEnv.isPending && editingItem ? (
-                        <div className="flex items-center gap-2 text-xs text-muted-foreground py-2">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          Decrypting current value...
+                          <div className="flex items-center justify-between text-xs text-muted-foreground">
+                            <span>
+                              Detected{" "}
+                              <strong className="text-foreground">
+                                {parsedBulk.items.length}
+                              </strong>{" "}
+                              variable(s)
+                            </span>
+                            <span>Existing keys update</span>
+                          </div>
                         </div>
-                      ) : varIsSecret && !showDrawerValue ? (
-                        <TextField value={varValue} onChange={setVarValue}>
-                          <Input
-                            id="env-val-input"
-                            type="password"
-                            variant="secondary"
-                            placeholder="Enter secret value..."
-                            className="font-mono"
-                          />
-                        </TextField>
-                      ) : (
-                        <TextField value={varValue} onChange={setVarValue}>
-                          <TextArea
-                            id="env-val-input"
-                            variant="secondary"
-                            rows={4}
-                            placeholder="Enter variable value..."
-                            className="font-mono text-xs"
-                          />
-                        </TextField>
-                      )}
-                    </div>
+                      </Tabs.Panel>
+                    </Tabs>
+                  )}
 
-                    <div className="rounded-lg border bg-muted/20 p-3.5 flex items-center justify-between gap-3">
-                      <div className="space-y-0.5">
-                        <p className="text-xs font-medium text-foreground">
-                          Mask value as secret
-                        </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Hides plaintext in the dashboard unless explicitly
-                          revealed.
-                        </p>
-                      </div>
-                      <Switch
-                        isSelected={varIsSecret}
-                        onChange={setVarIsSecret}
-                        aria-label="Mask value as secret"
-                      >
-                        <Switch.Control>
-                          <Switch.Thumb />
-                        </Switch.Control>
-                      </Switch>
-                    </div>
-                  </div>
-                )}
-
-                {formError && (
-                  <FieldError className="block text-xs text-danger">
-                    {formError}
-                  </FieldError>
-                )}
+                  {formError && (
+                    <FieldError className="block text-xs text-danger">
+                      {formError}
+                    </FieldError>
+                  )}
+                </div>
               </Drawer.Body>
 
-              <Drawer.Footer className="border-t pt-4 flex items-center justify-end gap-2">
+              <Drawer.Footer>
                 <Button
+                  slot="close"
                   variant="secondary"
-                  size="sm"
                   isDisabled={isDrawerSaving}
-                  onClick={() => setDrawerOpen(false)}
                 >
                   Cancel
                 </Button>
                 <Button
-                  size="sm"
                   isDisabled={
-                    isDrawerSaving || (Boolean(editingItem) && revealEnv.isPending)
+                    isDrawerSaving ||
+                    (Boolean(editingItem) && revealEnv.isPending)
                   }
-                  onClick={handleSaveDrawer}
+                  onPress={handleSaveDrawer}
                 >
                   {isDrawerSaving && (
                     <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
@@ -907,18 +920,14 @@ export default function ProjectEnvironmentPage() {
                 </p>
               </AlertDialog.Body>
               <AlertDialog.Footer className="gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => setDeleteTarget(null)}
-                >
+                <Button slot="close" variant="secondary" size="sm">
                   Cancel
                 </Button>
                 <Button
                   variant="danger"
                   size="sm"
                   isDisabled={deleteEnv.isPending}
-                  onClick={() => {
+                  onPress={() => {
                     if (!deleteTarget) return;
                     const keyName = deleteTarget.key;
                     deleteEnv.mutate(deleteTarget.id, {
@@ -926,7 +935,7 @@ export default function ProjectEnvironmentPage() {
                         setDeleteTarget(null);
                         notifyEnvChangedWithRedeployToast(
                           `Deleted ${keyName}`,
-                          res.data.hasDeployments
+                          res.data.hasDeployments,
                         );
                       },
                     });

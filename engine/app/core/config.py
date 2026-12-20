@@ -9,7 +9,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg://minipaas:minipaas_dev_password@127.0.0.1:5444/minipaas"
     REDIS_URL: str = "redis://localhost:6379/0"
     BETTER_AUTH_URL: str = "http://localhost:3000"
-    
+    BASE_DOMAIN: str = "localhost"
+    CONTAINER_BOOT_TIMEOUT_SECONDS: int = 900
+    BUILD_TIMEOUT_SECONDS: int = 1200
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 

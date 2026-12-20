@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel
 
 
 class DeployRequest(BaseModel):
@@ -16,8 +16,7 @@ class DeployResponse(BaseModel):
 
 
 class NewDeployRequest(BaseModel):
-    # repo_url: HttpUrl
-    repo_url: str
+    repo_url: str | None = None
 
 
 class NewDeploy(BaseModel):

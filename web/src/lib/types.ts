@@ -14,7 +14,22 @@ export type DeploymentStatus =
   | "failed"
   | "crashed"
   | "canceled"
-  | "exited";
+  | "exited"
+  | "stopped";
+
+export const IN_PROGRESS_STATUSES: ReadonlySet<DeploymentStatus> = new Set([
+  "queued",
+  "cloning",
+  "building",
+  "deploying",
+]);
+
+export function isDeploymentInProgress(
+  status: string | null | undefined
+): boolean {
+  if (!status) return false;
+  return IN_PROGRESS_STATUSES.has(status as DeploymentStatus);
+}
 
 // Response data from POST /projects
 export interface ProjectCreateData {
@@ -26,7 +41,13 @@ export interface ProjectCreateData {
   status: DeploymentStatus;
 }
 
-// Item returned by GET /projects
+// Response data from POST /projects/{project_id}/new-deployment
+export interface NewDeploymentData {
+  id: string;
+  status: DeploymentStatus;
+}
+
+// Item returned by GET /projects and GET /projects/{project_id}/detail
 export interface ProjectSummary {
   id: string;
   name: string;
@@ -34,7 +55,11 @@ export interface ProjectSummary {
   internalPort: number;
   subdomain: string | null;
   createdAt: string;
+  activeDeploymentId: string | null;
+  activeStatus: DeploymentStatus | null;
   deploymentId: string | null;
+  latestDeploymentId: string | null;
+  latestStatus: DeploymentStatus | null;
   status: DeploymentStatus | null;
   hostPort: number | null;
 }
@@ -44,8 +69,35 @@ export interface DeploymentItem {
   id: string;
   projectId: string;
   status: DeploymentStatus | null;
+  imageTag: string | null;
   containerName: string | null;
+  containerId: string | null;
   hostPort: number | null;
+  isActive: boolean;
   createdAt: string;
   updatedAt: string | null;
+}
+
+// Object returned by GET /deployments/{deployment_id}
+export interface DeploymentDetail {
+  id: string;
+  project_id: string;
+  project_name: string;
+  repo_url: string;
+  internal_port: number;
+  port: number;
+  status: DeploymentStatus;
+  image_tag: string | null;
+  image_digest: string | null;
+  git_commit: string | null;
+  container_name: string | null;
+  container_id: string | null;
+  host_port: number | null;
+  subdomain: string | null;
+  active_deployment_id: string | null;
+  is_active: boolean;
+  live_url: string | null;
+  project_live_url: string | null;
+  created_at: string;
+  updated_at: string | null;
 }

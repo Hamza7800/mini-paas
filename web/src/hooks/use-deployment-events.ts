@@ -1,45 +1,73 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { fetchEventSource } from "@microsoft/fetch-event-source";
 import { useQueryClient } from "@tanstack/react-query";
+import api, { clearCachedToken, getValidJwt } from "@/lib/api-helper";
 import { authClient } from "@/server/better-auth/auth-client";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
+const TERMINAL_STATUSES = new Set([
+  "RUNNING",
+  "ACTIVE",
+  "FAILED",
+  "CANCELED",
+  "CANCELLED",
+  "STOPPED",
+  "CRASHED",
+  "EXITED",
+]);
 
-export function useDeploymentEvents(deploymentId: string) {
+interface DeploymentSsePayload {
+  type?: string;
+  deployment_id?: string;
+  status?: string;
+  message?: string;
+}
+
+export function useDeploymentEvents(
+  deploymentId: string | null | undefined,
+  enabled = true
+) {
   const { isPending } = authClient.useSession();
   const queryClient = useQueryClient();
+  const [liveStatus, setLiveStatus] = useState<string | null>(null);
+  const [liveMessage, setLiveMessage] = useState<string | null>(null);
+  const [streamOpen, setStreamOpen] = useState(false);
+
+  const shouldConnect = Boolean(enabled && !isPending && deploymentId);
 
   useEffect(() => {
-    if (isPending) return;
-    if (!deploymentId || !API_BASE_URL) return;
-    console.log("Inside SSE useEffect");
+    if (!shouldConnect || !deploymentId) {
+      return;
+    }
+
+    const baseUrl = (
+      process.env.NEXT_PUBLIC_API_BASE_URL ||
+      api.defaults.baseURL ||
+      ""
+    ).replace(/\/$/, "");
+
+    if (!baseUrl) return;
+
     const controller = new AbortController();
     let fatalError = false;
 
     async function connect() {
-      try {
-        // Get a JWT from Better Auth
-        const { data, error } = await authClient.token();
+      while (!controller.signal.aborted && !fatalError) {
+        try {
+          const token = await getValidJwt();
+          if (!token) {
+            throw new Error("Unable to retrieve authentication token");
+          }
 
-        if (error || !data?.token) {
-          throw new Error("Unable to retrieve authentication token");
-        }
+          let shouldReconnectWithFreshToken = false;
 
-        await fetchEventSource(
-          `${API_BASE_URL?.replace(
-            /\/$/,
-            ""
-          )}/deployments/${deploymentId}/events`,
-          {
+          await fetchEventSource(`${baseUrl}/deployments/${deploymentId}/events`, {
             method: "GET",
-
             headers: {
-              Authorization: `Bearer ${data.token}`,
+              Authorization: `Bearer ${token}`,
               Accept: "text/event-stream",
             },
-
             signal: controller.signal,
             openWhenHidden: true,
 
@@ -47,57 +75,73 @@ export function useDeploymentEvents(deploymentId: string) {
               const contentType = response.headers.get("content-type") ?? "";
 
               if (response.ok && contentType.includes("text/event-stream")) {
-                console.log("SSE connected:", deploymentId);
+                setStreamOpen(true);
                 return;
               }
 
-              fatalError = [401, 403, 404].includes(response.status);
+              if (response.status === 401) {
+                clearCachedToken();
+                shouldReconnectWithFreshToken = true;
+                throw new Error("Token expired; refreshing token for SSE");
+              }
 
+              fatalError = [403, 404].includes(response.status);
               const body = await response.text();
-
-              throw new Error(
-                `SSE connection failed: ${response.status} ${body}`
-              );
+              throw new Error(`SSE connection failed: ${response.status} ${body}`);
             },
 
             onmessage(message) {
-              if (message.event !== "deployment") return;
-              const eventData = JSON.parse(message.data);
-              console.log("Deployment event:", message.data);
+              if (message.event !== "deployment" || !message.data) return;
 
-              const terminalStatuses = ["RUNNING", "FAILED", "CANCELLED"];
+              const eventData = JSON.parse(message.data) as DeploymentSsePayload;
+              if (eventData.status) {
+                setLiveStatus(eventData.status.toLowerCase());
+              }
+              if (eventData.message) {
+                setLiveMessage(eventData.message);
+              }
 
+              // Refresh every view immediately on EVERY lifecycle step (cloning -> building -> deploying -> running/failed)
               void queryClient.invalidateQueries({
                 queryKey: ["deployment-details", deploymentId],
               });
+              void queryClient.invalidateQueries({
+                queryKey: ["project-deployments"],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ["project-detail"],
+              });
+              void queryClient.invalidateQueries({
+                queryKey: ["user-projects"],
+              });
 
-              if (terminalStatuses.includes(eventData.status?.toUpperCase())) {
-                console.log("Deployment finished. Closing SSE connection.");
-                void queryClient.invalidateQueries({
-                  queryKey: ["project-deployments"],
-                });
-                void queryClient.invalidateQueries({
-                  queryKey: ["user-projects"],
-                });
-
+              const normalized = eventData.status?.toUpperCase() ?? "";
+              if (TERMINAL_STATUSES.has(normalized)) {
+                setStreamOpen(false);
                 controller.abort();
               }
             },
 
-            onerror(error) {
-              console.error("SSE connection error:", error);
+            onclose() {
+              setStreamOpen(false);
+            },
 
-              // Fatal HTTP errors should not retry endlessly.
-              // Other connection errors can be retried by the library.
-              if (fatalError) {
+            onerror(error) {
+              setStreamOpen(false);
+              if (fatalError || shouldReconnectWithFreshToken) {
                 throw error;
               }
             },
+          });
+
+          if (!shouldReconnectWithFreshToken) {
+            break;
           }
-        );
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          console.error("Could not establish SSE connection:", error);
+        } catch {
+          if (fatalError || controller.signal.aborted) {
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2000));
         }
       }
     }
@@ -106,6 +150,13 @@ export function useDeploymentEvents(deploymentId: string) {
 
     return () => {
       controller.abort();
+      setStreamOpen(false);
     };
-  }, [deploymentId, queryClient, isPending]);
+  }, [deploymentId, queryClient, shouldConnect]);
+
+  return {
+    liveStatus,
+    liveMessage,
+    isConnected: shouldConnect && streamOpen,
+  };
 }

@@ -45,7 +45,7 @@ async function fetchFreshJwt(): Promise<string | null> {
     }
 }
 
-async function getValidJwt(): Promise<string | null> {
+export async function getValidJwt(): Promise<string | null> {
     // 1. Return immediately if we already have a valid cached token (>30s left)
     if (cachedToken && Date.now() < tokenExpiresAt - 30_000) {
         return cachedToken;

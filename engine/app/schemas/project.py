@@ -25,7 +25,11 @@ class ProjectSchema(BaseModel):
     internalPort: int
     subdomain: str | None = None
     createdAt: datetime
+    activeDeploymentId: str | None = None
+    activeStatus: str | None = None
     deploymentId: str | None = None
+    latestDeploymentId: str | None = None
+    latestStatus: str | None = None
     status: str | None = None
     hostPort: int | None = None
 
@@ -34,8 +38,11 @@ class ProjectDeps(BaseModel):
     id: str
     projectId: str | None = None
     status: str | None = None
+    imageTag: str | None = None
     containerName: str | None = None
+    containerId: str | None = None
     hostPort: int | None = None
+    isActive: bool = False
     createdAt: datetime
     updatedAt: datetime | None = None
 

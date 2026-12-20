@@ -133,6 +133,7 @@ export const deploymentStatus = pgEnum("deployment_status", [
     "crashed", // Was active, then exited unexpectedly
     "canceled", // Stopped by user or superseded by a newer push
     "exited", // Stopped by user or superseded by a newer push
+    "stopped", // Retired after zero-downtime cutover or stopped by user
 ]);
 export type DeploymentStatus = (typeof deploymentStatus.enumValues)[number];
 

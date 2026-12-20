@@ -1,15 +1,18 @@
+from collections.abc import Callable
 import json
-import subprocess
-import shutil
+import logging
 import os
-import stat
 from pathlib import Path
+import shutil
+import stat
+import subprocess
 
 import docker
-from sqlalchemy import select
-from sqlalchemy.orm import Session
-from app.db.session import SessionLocal
-from app.models import Deployment, Project
+from docker.errors import APIError, NotFound
+
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidRepoURLError(Exception):
@@ -28,134 +31,89 @@ class DockerfileGenerationError(Exception):
     pass
 
 
-def node_dockerfile(build_dir: Path):
-    print(build_dir)
-    pkg = json.loads((build_dir / 'package.json').read_text())
+def normalize_port(port: int | str | None) -> int:
+    if port is None or port == "":
+        return 3000
+    parsed = int(port)
+    return parsed if parsed > 0 else 3000
+
+
+def get_base_domain() -> str:
+    domain = (settings.BASE_DOMAIN or "localhost").strip()
+    return domain or "localhost"
+
+
+def build_project_subdomain(project_id: str) -> str:
+    return f"{project_id}.{get_base_domain()}"
+
+
+def traefik_dynamic_dir() -> Path:
+    route_dir = Path(__file__).resolve().parent / "traefik" / "dynamic"
+    route_dir.mkdir(parents=True, exist_ok=True)
+    return route_dir
+
+
+def node_dockerfile(build_dir: Path, port: int = 3000) -> bool:
+    normalized_port = normalize_port(port)
+    pkg = json.loads((build_dir / "package.json").read_text(encoding="utf-8"))
     scripts = dict(pkg.get("scripts", {}))
     has_build = "build" in scripts
 
-    node_version = "26-alpine"
     docker_file = build_dir / "Dockerfile"
-    port = 3000
-
-    # if (build_dir / "pnpm-lock.yaml").exists():
-    #     pm_spec = pkg.get("packageManager", "pnpm@latest")
-    #     pnpm_pkg = pm_spec.split("+")[0] if pm_spec.startswith("pnpm@") else "pnpm@latest"
-    #
-    #     setup_pm = (
-    #         f"RUN npm install -g {pnpm_pkg} && "
-    #         "if [ -f /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm ]; then "
-    #         "ln -sf /usr/local/lib/node_modules/@pnpm/linux-x64/pnpm /usr/local/bin/pnpm; "
-    #         "elif [ -f /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs ]; then "
-    #         "sed -i 's/\\r$//' /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs; "
-    #         "fi"
-    #     )
-    #     install_cmd = "ENV npm_config_node_linker=hoisted\nRUN pnpm install --frozen-lockfile"
-    #     build_cmd = "RUN pnpm run build" if has_build else ""
-    #     start_cmd = 'CMD ["npm", "start"]'
-
-    # elif (build_dir / "yarn.lock").exists():
-    #     setup_pm = "RUN npm install -g yarn"
-    #     install_cmd = "RUN yarn install --frozen-lockfile --production=false"
-    #     build_cmd = "RUN yarn build" if has_build else ""
-    #     start_cmd = 'CMD ["yarn", "start"]'
-    # elif (build_dir / "package-lock.json").exists():
-    # setup_pm = ""
-    # install_cmd = "RUN npm ci --no-audit --no-fund"
-    # build_cmd = "RUN npm run build" if has_build else ""
-    # start_cmd = 'CMD ["npm", "start"]'
-    # else:
-    #     raise ValueError("No lockfile found (package-lock.json, yarn.lock, or pnpm-lock.yaml)")
-
-    #     docker_file.write_text(
-    #         f"""
-    # FROM node:{node_version} AS dependencies
-    # WORKDIR /app
-    # COPY package.json package-lock.json* yarn.lock* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
-    # {setup_pm}
-    # {install_cmd}
-    #
-    # FROM node:{node_version} AS builder
-    # WORKDIR /app
-    # {setup_pm}
-    # COPY --from=dependencies /app ./
-    # COPY . .
-    # {build_cmd}
-    #
-    # FROM node:{node_version} AS runner
-    # WORKDIR /app
-    # ENV NODE_ENV=production
-    # COPY --from=builder /app ./
-    # EXPOSE {port}
-    #
-    # {start_cmd}
-    # """.strip() + "\n",
-    #         encoding="utf-8"
-    #     )
     has_npm_lock = (build_dir / "package-lock.json").exists()
-    install_cmd = "RUN npm ci --no-audit --no-fund" if has_npm_lock else "RUN npm install --no-audit --no-fund"
+    install_cmd = (
+        "RUN npm ci --no-audit --no-fund"
+        if has_npm_lock
+        else "RUN npm install --no-audit --no-fund"
+    )
     build_cmd = "RUN npm run build" if has_build else ""
 
-    docker_file.write_text(
-        f"""
-FROM node:26-alpine AS dependencies
-WORKDIR /app
-COPY package.json yarn.lock* package-lock.json* pnpn-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
+    lines = [
+        "FROM node:26-alpine AS dependencies",
+        "WORKDIR /app",
+        "COPY package.json yarn.lock* package-lock.json* pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./",
+        install_cmd,
+        "COPY . .",
+    ]
+    if build_cmd:
+        lines.append(build_cmd)
 
-RUN npm ci --no-audit --no-fund
-
-COPY . .
-
-FROM node:26-alpine AS runner
-WORKDIR /app
-COPY --from=dependencies --chown=node:node /app .
-USER node
-
-EXPOSE 3000
-CMD ["npm","start"]
-""".strip() + "\n",
-        encoding="utf-8"
+    lines.extend(
+        [
+            "",
+            "FROM node:26-alpine AS runner",
+            "WORKDIR /app",
+            "ENV NODE_ENV=production",
+            f"ENV PORT={normalized_port}",
+            "ENV HOST=0.0.0.0",
+            "COPY --from=dependencies --chown=node:node /app .",
+            "USER node",
+            f"EXPOSE {normalized_port}",
+            'CMD ["npm", "start"]',
+        ]
     )
 
-    #     docker_file.write_text(
-    #         f"""
-    # FROM node:{node_version}
-    # WORKDIR /app
-    # COPY package*.json ./
-    # {install_cmd}
-    # COPY . .
-    # {build_cmd}
-    # ENV NODE_ENV=production
-    # ENV PORT={port}
-    # ENV HOST=0.0.0.0
-    # EXPOSE {port}
-    # CMD ["npm", "start"]
-    #     """.strip() + "\n",
-    #         encoding="utf-8"
-    #     )
-
-    docker_file_created = docker_file.exists()
-    if docker_file_created:
-        return True
-    else:
-        return False
+    docker_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return docker_file.exists()
 
 
-def python_dockerfile(build_dir: Path):
+def python_dockerfile(build_dir: Path) -> bool:
     return False
 
 
-def prepare_dockerfile(build_dir, stack: str):
+def prepare_dockerfile(build_dir: Path, stack: str, port: int | str | None = 3000) -> bool:
+    normalized_port = normalize_port(port)
     if stack == "node":
-        print("Preparing Node dockerfile")
-        created = node_dockerfile(build_dir)
+        logger.info("Preparing Node Dockerfile for %s", build_dir)
+        created = node_dockerfile(build_dir, port=normalized_port)
     elif stack == "python":
-        print("Preparing Python dockerfile")
+        logger.info("Preparing Python Dockerfile for %s", build_dir)
         created = python_dockerfile(build_dir)
     elif stack == "dockerfile":
         return True
     else:
         raise UnsupportedStackError(f"Unknown stack: {stack}")
+
     if not created:
         raise DockerfileGenerationError(f"Failed to generate Dockerfile for {stack} stack.")
     return True
@@ -163,127 +121,174 @@ def prepare_dockerfile(build_dir, stack: str):
 
 def inspect_repo(build_dir: Path) -> str:
     if (build_dir / "Dockerfile").exists():
-        print("Project has Dockerfile")
         return "dockerfile"
     if (build_dir / "package.json").exists():
-        print("Valid Node JS Project")
         return "node"
     if (build_dir / "requirements.txt").exists():
         return "python"
-    raise UnsupportedStackError("Unsupported project stack: no Dockerfile, package.json, or requirements.txt found.")
+    raise UnsupportedStackError(
+        "Unsupported project stack: no Dockerfile, package.json, or requirements.txt found."
+    )
 
 
-def handle_remove_error(func, path, exc):
+def handle_remove_error(func: Callable[[str], object], path: str, exc: BaseException) -> None:
     os.chmod(path, stat.S_IWRITE)
     func(path)
 
 
-def clone_repo(repo_url: str, deployment_id: str):
-    repo_url = repo_url.rstrip("/")
-    if not repo_url.startswith("https://github.com/"):
-        print("INVALID GIT REPO/URL")
-        raise InvalidRepoURLError("Repository URL must start with https://github.com/ and end with .git")
+def clone_repo(
+    repo_url: str,
+    deployment_id: str,
+    on_log: Callable[[str], None] | None = None,
+) -> tuple[Path, str, str]:
+    cleaned_url = repo_url.strip().rstrip("/")
+    if not cleaned_url.startswith("https://github.com/"):
+        raise InvalidRepoURLError("Repository URL must start with https://github.com/")
 
-    repo_name = repo_url.split("/")[-1].removesuffix(".git").lower()
-    print("Repo URL :->", repo_url)
-    print("Repo Name:->", repo_name)
-
-    folder = Path(f"builds/{repo_name}-{deployment_id}")
+    repo_name = cleaned_url.split("/")[-1].removesuffix(".git").lower()
+    folder = Path("builds") / f"{repo_name}-{deployment_id}"
     if folder.exists():
-        print(f"Folder {repo_name} already exists")
         shutil.rmtree(folder, onexc=handle_remove_error)
         if folder.exists():
-            raise GitCloneError(
-                f"Failed to clean existing build folder: {repo_name}"
-            )
+            raise GitCloneError(f"Failed to clean existing build folder: {repo_name}")
 
     build_dir = folder.resolve()
+    build_dir.parent.mkdir(parents=True, exist_ok=True)
     try:
         with subprocess.Popen(
-                ["git", "clone", "--depth", "1", repo_url, str(build_dir)],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1
+            ["git", "clone", "--depth", "1", cleaned_url, str(build_dir)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
         ) as process:
+            assert process.stdout is not None
             for line in process.stdout:
-                print(line, end="")
-            return_code = process.wait(timeout=60)
+                if on_log:
+                    on_log(line)
+                else:
+                    print(line, end="")
+            return_code = process.wait(timeout=180)
             if return_code != 0:
                 raise GitCloneError(
-                    f"Git clone failed with exit code {return_code}. Check if the repo exists and is public.")
+                    f"Git clone failed with exit code {return_code}. Check if the repo exists and is public."
+                )
 
         stack = inspect_repo(build_dir)
         return build_dir, stack, repo_name
-    except subprocess.TimeoutExpired:
-        print("Command Timeout")
-        raise GitCloneError("Git clone timed out after 60 seconds.")
+    except subprocess.TimeoutExpired as err:
+        raise GitCloneError("Git clone timed out after 180 seconds.") from err
 
 
-def write_traefik_route(project_id: str, container_name: str, port: int):
+def write_traefik_route(project_id: str, container_name: str, port: int | str | None) -> Path:
+    normalized_port = normalize_port(port)
+    host = build_project_subdomain(project_id)
+    route_dir = traefik_dynamic_dir()
+
+    final_path = route_dir / f"{project_id}.yml"
+    temp_path = route_dir / f".{project_id}.yml.tmp"
+
+    yaml_lines = [
+        "http:",
+        "  routers:",
+        f"    {project_id}:",
+        f'      rule: "Host(`{host}`)"',
+        "      entryPoints:",
+        "        - web",
+        f"      service: {project_id}",
+        "  services:",
+        f"    {project_id}:",
+        "      loadBalancer:",
+        "        servers:",
+        f'          - url: "http://{container_name}:{normalized_port}"',
+    ]
+    yaml_content = "\n".join(yaml_lines) + "\n"
+
     try:
-        route_dir = Path(__file__).resolve().parent / "traefik" / "dynamic"
-        route_dir.mkdir(parents=True, exist_ok=True)
-
-        final_path = route_dir / f"{project_id}.yml"
-        temp_path = route_dir / f".{project_id}.yml.temp"
-        # file_path = Path(f"traefik/dynamic/{project_id}.yml")
-        # file_path.parent.mkdir(parents=True, exist_ok=True)
-        # file_path.touch(exist_ok=True)
-        print(F"traefik Dir: {route_dir}")
-        # traefik_route_file = traefik_dir / f"{project_id}.yml"
-
-        yaml_content = (
-            f""" 
-http:
-  routers: 
-    {project_id}:
-      rule: "Host(`{project_id}.localhost`)"
-      entryPoints:
-            - web
-      service: {project_id}
-  services:
-    {project_id}:
-      loadBalancer:
-        servers:
-            - url: "http://{container_name}:{port}"
-                """
-        )
         temp_path.write_text(yaml_content, encoding="utf-8")
         os.replace(temp_path, final_path)
-        print(f"Route Created")
-    except FileNotFoundError as err:
-        print(err)
-        return None
+        logger.info("Atomically wrote Traefik route %s -> %s:%s", final_path, container_name, normalized_port)
+        return final_path
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink(missing_ok=True)
+        raise
 
 
-def remove_traefik_route():
-    pass
+def remove_traefik_route(project_id: str) -> bool:
+    route_dir = traefik_dynamic_dir()
+    final_path = route_dir / f"{project_id}.yml"
+    temp_path = route_dir / f".{project_id}.yml.tmp"
+    existed = final_path.exists()
+    final_path.unlink(missing_ok=True)
+    temp_path.unlink(missing_ok=True)
+    return existed
 
 
-def update_project_route(subdomain: str, project_id: str, active_deployment_id):
-    with SessionLocal() as db:
-        stmt = select(Project).where(Project.id == project_id)
-        project = db.scalar(stmt)
+def connect_traefik_to_network(docker_client: docker.DockerClient, network_name: str) -> None:
+    traefik = docker_client.containers.get("minipaas-traefik")
+    traefik.reload()
+    attached_networks = traefik.attrs.get("NetworkSettings", {}).get("Networks", {})
+    if network_name in attached_networks:
+        return
 
-        project.subdomain = subdomain
-        project.active_deployment_id = active_deployment_id
+    network = docker_client.networks.get(network_name)
+    try:
+        network.connect(traefik)
+    except APIError as err:
+        if "already exists" not in str(err).lower():
+            raise
 
-        db.commit()
-        db.refresh(project)
 
-        return project
+def sync_traefik_networks(docker_client: docker.DockerClient) -> int:
+    """Re-attach minipaas-traefik to all running app deployment networks on startup."""
+    traefik = docker_client.containers.get("minipaas-traefik")
+    traefik.reload()
+    traefik_networks = set(
+        traefik.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+    )
+
+    running_containers = docker_client.containers.list(
+        filters={"status": "running", "label": "io.minipaas.project_id"}
+    )
+
+    connected_count = 0
+    for container in running_containers:
+        container_networks = (
+            container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+        )
+        for net_name in container_networks:
+            if not net_name.startswith("minipaas-deploy-") or net_name in traefik_networks:
+                continue
+            try:
+                net = docker_client.networks.get(net_name)
+                net.connect(traefik)
+                traefik_networks.add(net_name)
+                connected_count += 1
+                logger.info("Re-attached minipaas-traefik to network %s", net_name)
+            except APIError as err:
+                if "already exists" not in str(err).lower():
+                    logger.warning("Failed attaching Traefik to %s: %s", net_name, err)
+
+    return connected_count
 
 
 def retire_old_deployments(
-        docker_client: docker.DockerClient,
-        project_id: str,
-        active_container_id: str,
-):
+    docker_client: docker.DockerClient,
+    project_id: str,
+    active_container_id: str,
+) -> list[str]:
+    """Disconnect Traefik from prior project containers and stop them (preserving containers on disk for rollback)."""
     running = docker_client.containers.list(
         filters={"label": f"io.minipaas.project_id={project_id}"}
     )
-    traefik_container = docker_client.containers.get("minipaas-traefik")
+    try:
+        traefik_container = docker_client.containers.get("minipaas-traefik")
+    except NotFound:
+        traefik_container = None
+
+    retired_deployment_ids: list[str] = []
+
     for old_container in running:
         if old_container.id == active_container_id or old_container.short_id == active_container_id:
             continue
@@ -291,12 +296,92 @@ def retire_old_deployments(
         old_networks = list(
             old_container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
         )
-        for net_name in old_networks:
-            if net_name.startswith("minipaas-deploy-"):
-                try:
-                    old_net = docker_client.networks.get(net_name)
-                    old_net.disconnect(traefik_container)
-                except Exception:
-                    pass
+        if traefik_container is not None:
+            for net_name in old_networks:
+                if net_name.startswith("minipaas-deploy-"):
+                    try:
+                        old_net = docker_client.networks.get(net_name)
+                        old_net.disconnect(traefik_container)
+                    except Exception:
+                        pass
 
-        old_container.stop()
+        try:
+            old_container.stop(timeout=10)
+        except APIError as err:
+            logger.warning("Failed stopping old container %s: %s", old_container.id, err)
+
+        dep_label = (old_container.labels or {}).get("io.minipaas.deployment_id")
+        if dep_label:
+            retired_deployment_ids.append(dep_label)
+
+    return retired_deployment_ids
+
+
+def cleanup_deployment_resources(
+    docker_client: docker.DockerClient,
+    container_id_or_name: str | None = None,
+    deployment_id: str | None = None,
+    project_id: str | None = None,
+    remove_route: bool = False,
+    remove_image: bool = False,
+) -> None:
+    """Remove route file (when active), disconnect Traefik, force-remove container, and delete its isolated network."""
+    if remove_route and project_id:
+        remove_traefik_route(project_id)
+
+    network_names: set[str] = set()
+    if deployment_id:
+        short_id = deployment_id.replace("-", "")[:12]
+        network_names.add(f"minipaas-deploy-{short_id}")
+
+    container = None
+    image_id: str | None = None
+    if container_id_or_name:
+        try:
+            container = docker_client.containers.get(container_id_or_name)
+            container_nets = (
+                container.attrs.get("NetworkSettings", {}).get("Networks", {}).keys()
+            )
+            for net_name in container_nets:
+                if net_name.startswith("minipaas-deploy-"):
+                    network_names.add(net_name)
+            if remove_image and container.image:
+                image_id = container.image.id
+        except NotFound:
+            container = None
+
+    try:
+        traefik = docker_client.containers.get("minipaas-traefik")
+    except NotFound:
+        traefik = None
+
+    if traefik is not None:
+        for net_name in network_names:
+            try:
+                net = docker_client.networks.get(net_name)
+                net.disconnect(traefik)
+            except Exception:
+                pass
+
+    if container is not None:
+        try:
+            container.remove(force=True)
+        except NotFound:
+            pass
+        except APIError as err:
+            logger.warning("Failed removing container %s: %s", container_id_or_name, err)
+
+    if remove_image and image_id:
+        try:
+            docker_client.images.remove(image_id, force=True)
+        except Exception:
+            pass
+
+    for net_name in network_names:
+        try:
+            net = docker_client.networks.get(net_name)
+            net.remove()
+        except NotFound:
+            pass
+        except APIError as err:
+            logger.warning("Failed removing network %s: %s", net_name, err)

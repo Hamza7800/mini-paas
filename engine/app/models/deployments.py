@@ -22,6 +22,7 @@ class DeploymentStatus(str, Enum):
     CRASHED = "crashed"
     CANCELED = "canceled"
     EXITED = "exited"
+    STOPPED = "stopped"
 
 
 class Deployment(Base):
@@ -60,7 +61,7 @@ class Deployment(Base):
         String,
         nullable=True,
     )
-    host_port: Mapped[Integer | None] = mapped_column(
+    host_port: Mapped[int | None] = mapped_column(
         "host_port",
         Integer,
         nullable=True,

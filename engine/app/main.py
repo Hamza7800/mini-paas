@@ -1,14 +1,29 @@
+from contextlib import asynccontextmanager
 import logging
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
+from app.api.deps import get_docker
+from app.clients.docker_engine import sync_traefik_networks
 from app.core.config import settings
 from app.api.v1.router import api_router
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title=settings.PROJECT_NAME)
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        docker_client = get_docker()
+        synced = sync_traefik_networks(docker_client)
+        logger.info("Traefik network sync completed (%s networks re-attached)", synced)
+    except Exception as err:
+        logger.warning("Skipping startup Traefik network sync: %s", err)
+    yield
+
+
+app = FastAPI(title=settings.PROJECT_NAME, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

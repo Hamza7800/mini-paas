@@ -1,14 +1,19 @@
 import uuid
 
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 import redis
-from fastapi import APIRouter, Depends, status, HTTPException
 from sqlalchemy.orm import Session
 
-from app.models.user import User
 from app.api.deps import get_current_user, get_db, get_redis
+from app.models.user import User
 from app.schemas.common import ApiResponse
 from app.schemas.deployment import NewDeploy, NewDeployRequest
-from app.schemas.project import ProjectCreateRequest, ProjectCreateResponse, ProjectData, ProjectSchema, ProjectDeps
+from app.schemas.project import (
+    ProjectCreateRequest,
+    ProjectData,
+    ProjectDeps,
+    ProjectSchema,
+)
 from app.services import deployer
 
 router = APIRouter()
@@ -16,39 +21,41 @@ router = APIRouter()
 
 @router.post("", response_model=ApiResponse[ProjectData], status_code=status.HTTP_201_CREATED)
 def create_project(
-        payload: ProjectCreateRequest,
-        current_user: User = Depends(get_current_user),
-        db: Session = Depends(get_db),
-        r: redis.Redis = Depends(get_redis)
+    payload: ProjectCreateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    r: redis.Redis = Depends(get_redis),
 ):
     try:
         project_data = deployer.create_project_and_deploy(
             payload=payload,
             user_id=current_user.id,
             db=db,
-            r=r
+            r=r,
         )
         return {
             "success": True,
             "message": "Project Created Successfully",
-            "data": project_data
+            "data": project_data,
         }
+    except HTTPException:
+        raise
     except Exception as err:
         db.rollback()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Unable to create project: {err}"
+            detail=f"Unable to create project: {err}",
         )
 
 
 @router.get("", response_model=ApiResponse[list[ProjectSchema]])
 def list_projects(
-        current_user: User = Depends(get_current_user),
-        db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     projects_data = deployer.list_projects(
         user_id=current_user.id,
-        db=db
+        db=db,
     )
     return {
         "success": True,
@@ -57,9 +64,30 @@ def list_projects(
     }
 
 
+@router.get("/{project_id}/detail", response_model=ApiResponse[ProjectSchema])
+def get_project_detail(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project_data = deployer.get_project_detail(
+        project_id=project_id,
+        user_id=current_user.id,
+        db=db,
+    )
+    return {
+        "success": True,
+        "message": "Project fetched successfully",
+        "data": project_data,
+    }
+
+
 @router.get("/{project_id}", response_model=ApiResponse[list[ProjectDeps]])
-def list_project_deployments(project_id: uuid.UUID, current_user: User = Depends(get_current_user),
-                             db: Session = Depends(get_db)):
+def list_project_deployments(
+    project_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     dep_list = deployer.list_project_deployments(
         project_id=project_id,
         user_id=current_user.id,
@@ -74,15 +102,22 @@ def list_project_deployments(project_id: uuid.UUID, current_user: User = Depends
 
 @router.post("/{project_id}/new-deployment", response_model=ApiResponse[NewDeploy])
 def project_new_deployment(
-        payload: NewDeployRequest,
-        project_id: uuid.UUID,
-        current_user: User = Depends(get_current_user),
-        db: Session = Depends(get_db),
-        r: redis.Redis = Depends(get_redis)):
-    deployment = deployer.create_deployment(project_id=project_id, repo_url=payload.repo_url, db=db, r=r)
+    project_id: uuid.UUID,
+    payload: NewDeployRequest | None = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    r: redis.Redis = Depends(get_redis),
+):
+    deployment = deployer.create_deployment(
+        project_id=project_id,
+        user_id=current_user.id,
+        db=db,
+        r=r,
+        repo_url_override=payload.repo_url if payload else None,
+    )
     return {
         "success": True,
-        "message": "New Deployment Created",
+        "message": "New Deployment Queued",
         "data": {
             "id": str(deployment["id"]),
             "status": str(deployment["status"]),

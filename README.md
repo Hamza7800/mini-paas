@@ -63,7 +63,7 @@ flowchart TB
 
     Browser -->|Dashboard & Auth| Web
     Browser -->|SSE Logs & API| API
-    Browser -->|[http://project-id.localhost](http://project-id.localhost)| Traefik
+    Browser -->|http://project-id.localhost| Traefik
 
     Web --> PG
     Web --> API

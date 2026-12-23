@@ -81,3 +81,4 @@ engine/app/clients/traefik/dynamic/.*.tmp
 !engine/app/clients/traefik/dynamic/.gitkeep
 
 AGENTS.md
+FEATURES_COMPLETED.md

@@ -1,11 +1,11 @@
 # Mini-PaaS
 
-A single-host, self-hosted Platform as a Service (PaaS) built to turn public GitHub repositories into isolated, health-checked containers routed dynamically behind Traefik—without mounting `/var/run/docker.sock` on the reverse proxy.
+A single-host, self-hosted Platform as a Service (PaaS) that turns public GitHub repositories into sandboxed, health-checked containers routed dynamically behind Traefik—**without mounting `/var/run/docker.sock` on the reverse proxy**.
 
-Built as a full-stack + systems/DevOps portfolio project featuring **Next.js 16**, **FastAPI**, **PostgreSQL + Drizzle ORM**, **Redis Streams (SSE)**, **Docker BuildKit**, **gVisor (`runsc`)**, and **Traefik v3**.
+Built as a full-stack + systems/DevOps engineering project featuring **Next.js 16**, **FastAPI**, **PostgreSQL 16 + Drizzle ORM & SQLAlchemy 2**, **Better-Auth (JWKS)**, **Redis Streams (SSE)**, **Docker BuildKit**, **gVisor (`runsc`)**, and **Traefik v3.8**.
 
-![Next.js 16](https://img.shields.io/badge/Next.js-16-000000?logo=next.js&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?logo=fastapi&logoColor=white)
+![Next.js 16](https://img.shields.io/badge/Next.js-16.5-000000?logo=next.js&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-Python%203.13+-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
 ![Traefik](https://img.shields.io/badge/Traefik-v3.8-24A1C1?logo=traefikproxy&logoColor=white)
@@ -13,25 +13,25 @@ Built as a full-stack + systems/DevOps portfolio project featuring **Next.js 16*
 
 ---
 
-## Demo Video
+## Demo Walkthrough
 
-> **Watch the walkthrough:**
->
-> [![Mini-PaaS demo video thumbnail featuring the project interface and a preview of the deployment workflow, including stack selection, live build logs, and container routing, set in a software development environment](./docs/demo-thumbnail.png)](https://video-link-here)
+<!-- Tip: After recording your video, replace the URL below (or drag-and-drop an .mp4 directly into GitHub's README editor to embed a native inline player). -->
+[![Watch Demo Walkthrough](https://img.shields.io/badge/%E2%96%B6%20Watch%20Demo%20Walkthrough-Video-FF0000?style=for-the-badge)](https://your-video-link-here)
 
-**What the demo covers:** Stack selection & pre-flight Git validation → live BuildKit log streaming → zero-downtime redeploy cutover → encrypted environment variables & one-click rollback → clean resource/network deletion.
+**What the walkthrough demonstrates:**
+Stack selection & pre-flight GitHub verification → live BuildKit log streaming over SSE → gVisor container boot & zero-downtime Traefik cutover → AES-256-GCM encrypted environment variables with redeploy drift detection → one-click rollback & full container/network cleanup.
 
 ---
 
 ## Why This Project Exists
 
-Most self-hosted PaaS clones assume trusted users and mount `/var/run/docker.sock` directly on the reverse proxy while running apps on one shared Docker network. Mini-PaaS explores the harder systems mechanics underneath platforms like Railway and Vercel:
+Most lightweight self-hosted PaaS clones assume trusted users, mount `/var/run/docker.sock` directly into the reverse proxy, and place every deployed container onto one shared bridge network. Mini-PaaS explores the systems mechanics underneath platforms like Vercel and Railway:
 
-- **Programmatic builds & orchestration:** Generating hardened multi-stage Dockerfiles, driving BuildKit via CLI, and managing full container/network lifecycles from Python.
-- **Stronger runtime isolation:** Sandboxing deployed apps in **gVisor (`runsc`)** with dropped Linux capabilities, strict CPU/memory/PID caps, and one isolated bridge network per deployment.
-- **Reduced proxy attack surface:** Running **Traefik v3** strictly on the **File Provider** with atomic YAML swaps so the reverse proxy never touches the Docker socket.
+- **Programmatic builds & orchestration:** Verifying remote Git trees before project creation, synthesizing non-root multi-stage Dockerfiles for 5 stacks, driving BuildKit via CLI, and managing container/network lifecycles from Python.
+- **Stronger runtime isolation:** Sandboxing deployed apps inside **gVisor (`runsc`)** with all Linux capabilities dropped (`cap_drop=["ALL"]`), `no-new-privileges`, strict CPU/memory/PID caps, and one dedicated bridge network per deployment.
+- **Zero-socket reverse proxy:** Running **Traefik v3.8** strictly on the **File Provider** (`--providers.file.watch=true`) with atomic `.tmp` -> `.yml` file swaps so a compromised proxy never gains Docker daemon root access.
 
-> **Security note on hosting:** Mini-PaaS is designed as a single-host demo/lab environment running locally on an Ubuntu Server VM (rather than an open multi-tenant public service where arbitrary users could consume host CPU/RAM).
+> **Scope note:** Mini-PaaS is designed as a single-host architecture/portfolio lab running on an Ubuntu Server environment (supporting public GitHub repositories), rather than an open multi-tenant commercial host.
 
 ---
 
@@ -39,75 +39,75 @@ Most self-hosted PaaS clones assume trusted users and mount `/var/run/docker.soc
 
 ```mermaid
 flowchart TB
-    Browser["Browser (Next.js UI + Deployed Apps)"]
+    Browser["Browser (Dashboard UI + Deployed Apps)"]
 
-    subgraph ControlPlane["Control Plane & Data"]
-        Web["Next.js 16 (App Router)\nHeroUI v3 · Better-Auth · Drizzle ORM"]
-        API["FastAPI Control Plane\nJWKS Auth · SSE Streams · Lifecycle Ops"]
-        Worker["Unified Python Worker\nBuildKit · Health Checks · Cutover"]
-        PG[("PostgreSQL 16\nSource of Truth")]
-        Redis[("Redis 7\nBuild Queue · Streams · Log Buffer")]
+    subgraph ControlPlane["Control Plane & State"]
+        Web["Next.js 16 (App Router · HeroUI v3 · Better-Auth · Drizzle)"]
+        API["FastAPI Control Plane (JWKS Verify · Lifecycle · SSE)"]
+        Worker["Unified Python Worker (BuildKit · Health Probes · Cutover)"]
+        PG[("PostgreSQL 16 (Users · JWKS · Projects · Encrypted Env)")]
+        Redis[("Redis 7 (Build Queue · Event Streams · 24h Log Buffer)")]
     end
 
-    subgraph Edge["Edge Routing (No docker.sock)"]
-        Traefik["Traefik v3.8\nFile Provider (--providers.file.watch)"]
-        DynYAML["Atomic Dynamic YAML\n.{project_id}.yml.tmp → {project_id}.yml"]
+    subgraph Edge["Edge Proxy (No docker.sock)"]
+        Traefik["Traefik v3.8 (--providers.file.directory + watch)"]
+        DynYAML["Atomic Route File (.{project_id}.yml.tmp -> {project_id}.yml)"]
     end
 
-    subgraph Sandbox["Isolated Runtime Per Deployment"]
-        Net1["minipaas-deploy-{v1}"]
-        App1["App v1 (Stopped / Rollback Ready)\ngVisor runsc"]
-        Net2["minipaas-deploy-{v2}"]
-        App2["App v2 (Active)\ngVisor runsc · cap_drop ALL"]
+    subgraph Sandbox["Per-Deployment Isolated Runtime"]
+        Net1["Bridge: minipaas-deploy-{v1}"]
+        App1["Container v1 (Stopped · Rollback Ready · runsc)"]
+        Net2["Bridge: minipaas-deploy-{v2}"]
+        App2["Container v2 (Active · runsc · cap_drop ALL)"]
     end
 
-    Browser -->|Dashboard & Auth| Web
-    Browser -->|SSE Logs & API| API
-    Browser -->|http://project-id.localhost| Traefik
+    Browser -->|"Auth, SSR Overview & JWT Issuance"| Web
+    Browser -->|"Bearer JWT REST + SSE Streams"| API
+    Browser -->|"http://{project_id}.localhost"| Traefik
 
-    Web --> PG
-    Web --> API
-    API --> PG
-    API --> Redis
-    Worker --> Redis
-    Worker --> PG
+    Web -->|"Sessions & JWKS Keys"| PG
+    API -->|"Verify JWKS & Persist State"| PG
+    API -->|"Queue Jobs & Read Streams"| Redis
+    Worker -->|"BRPOP Jobs & XADD Logs/Events"| Redis
+    Worker -->|"Sync Deployment & Project State"| PG
 
-    Worker -.->|os.replace| DynYAML
-    Traefik -->|Watches| DynYAML
-    Traefik -.->|Connected to active net only| Net2
+    Worker -.->|"Atomic os.replace()"| DynYAML
+    API -.->|"Stop / Start / Rollback Routes"| DynYAML
+    Traefik -->|"File Watcher"| DynYAML
+    Traefik -.->|"Attached to active network only"| Net2
     Net2 --- App2
     Net1 --- App1
 ```
 
 ### Zero-Downtime Redeploy & Rollback Sequence
 
-New versions boot and pass health checks **before** Traefik swaps traffic or the previous container is stopped.
+New versions (and rolled-back versions) boot inside their own isolated bridge network and pass internal port health checks **before** Traefik attaches, swaps route YAML, or stops the previous live container.
 
 ```mermaid
 sequenceDiagram
-    participant UI as Next.js UI
+    participant UI as Browser (Next.js)
     participant API as FastAPI
-    participant W as Worker
-    participant D as Docker / gVisor
+    participant W as Worker / Boot Monitor
+    participant D as Docker + gVisor (runsc)
     participant T as Traefik v3
     participant DB as PostgreSQL
 
-    UI->>API: Trigger deploy / redeploy
-    API->>DB: Record queued deployment
-    API->>W: Enqueue job via Redis
-    W->>D: Shallow clone + docker buildx build --load
-    W->>D: Boot v2 on minipaas-deploy-{v2} (runtime=runsc)
-    W->>D: ~2s boot check + internal port health check
-    alt v2 fails to boot or pass health check
-        W->>D: Cleanup v2 container, image & network
-        W->>DB: Mark v2 failed (v1 stays live)
-    else v2 is healthy
-        W->>T: Connect minipaas-traefik to v2 network
-        W->>T: Atomic swap .{project_id}.yml.tmp → {project_id}.yml
-        W->>DB: Set v1 stopped, v2 running, update active_deployment_id
-        W->>UI: Publish SSE running event
-        W->>T: Disconnect Traefik from v1 network
-        W->>D: Stop v1 (kept on disk for instant rollback)
+    UI->>API: POST /projects/{id}/new-deployment (or /deployments/{id}/redeploy)
+    API->>DB: Insert queued deployment (409 if build already active)
+    API->>W: LPUSH job to Redis build queue
+    W->>D: Shallow git clone + docker buildx build --load
+    W->>D: Boot v2 on minipaas-deploy-{v2} (runtime=runsc, decrypted env)
+    W->>D: ~2s immediate crash check + internal TCP/HTTP health polling
+    alt v2 crashes or fails health check timeout
+        W->>D: Remove v2 container & minipaas-deploy-{v2} network
+        W->>DB: Mark v2 failed (v1 stays live with zero downtime)
+    else v2 reports healthy
+        W->>T: Attach minipaas-traefik to minipaas-deploy-{v2}
+        W->>T: Atomic os.replace(.{project_id}.yml.tmp -> {project_id}.yml)
+        W->>DB: Mark v1 stopped, v2 running, update active_deployment_id
+        W->>UI: Emit SSE status_changed=running
+        W->>T: Disconnect minipaas-traefik from minipaas-deploy-{v1}
+        W->>D: Stop v1 container (preserved on disk for fast rollback)
     end
 ```
 
@@ -115,89 +115,97 @@ sequenceDiagram
 
 ## Core Features
 
-### Multi-Stack Detection & Pre-Flight Validation
+### 1. Stack Selector, Pre-Flight Git Validation & Hardened Dockerfiles
+- **2-step stack picker (`/dashboard/projects/new`):** Supports **Next.js**, **React**, **NestJS**, **Node.js Server**, and **Python** (public GitHub repositories), auto-suggesting the project name and default port (`3000` for JS/TS stacks, `8000` for Python).
+- **Pre-flight verification (`validate_remote_repo_for_stack`):** Runs a metadata-only `git clone --depth 1 --filter=blob:none --no-checkout` (`GIT_TERMINAL_PROMPT=0`) *before* inserting a `Project` row—rejecting private/unreachable repos or stack mismatches with HTTP `400` without hitting GitHub's 60-req/hr unauthenticated REST rate limit.
+- **Custom `Dockerfile` preservation + 5 non-root templates:** If a verified repo already ships a `Dockerfile`, Mini-PaaS uses it; otherwise it generates a multi-stage `Dockerfile` compatible with `cap_drop=["ALL"]`:
+  - **Next.js (`node:26-alpine`):** Supports both `output: "standalone"` (`.next/standalone/server.js`) and standard `npx next start -H 0.0.0.0 -p ${PORT}` as `USER node`.
+  - **React (`node:26-alpine`):** Builds Vite (`dist/`), CRA (`build/`), or `out/` static bundles and serves SPA routes with `serve@14` on `0.0.0.0:${PORT}` as `USER node` (avoiding Nginx `CAP_CHOWN`/`CAP_SETUID` failures under `cap_drop=["ALL"]`).
+  - **NestJS (`node:26-alpine`):** Compiles TypeScript (`npm run build`) and runs production `start:prod` / `dist/main.js` as `USER node`.
+  - **Node.js Server (`node:26-alpine`):** Runs optional `build` plus `npm start`, `package.json#main`, or detected entry scripts as `USER node`.
+  - **Python (`python:3.12-slim`):** Auto-detects `Procfile`, Django (`manage.py` + `gunicorn`), FastAPI/Starlette (`uvicorn`), Flask (`gunicorn` app or `create_app()` factory), or Python entry scripts as non-root `USER appuser`.
 
-- **2-step stack selector** (`/dashboard/projects/new`) supporting **Next.js**, **React**, **NestJS**, **Node.js Server**, and **Python** (public GitHub repos only), with automatic slug and default port detection (`3000` for JS/TS, `8000` for Python).
-- **Pre-flight repo check (`validate_remote_repo_for_stack`):** Runs a blobless `git clone --depth 1 --filter=blob:none --no-checkout` (`GIT_TERMINAL_PROMPT=0`) before creating a `Project` row—verifying reachability and stack match immediately without hitting GitHub's 60/hr unauthenticated REST rate limit.
-- **Custom `Dockerfile` support:** Preserves a repository's own `Dockerfile` if present; otherwise synthesizes a non-root, multi-stage `Dockerfile` compatible with `cap_drop=["ALL"]`:
-  - **Next.js (`node:26-alpine`):** Supports `output: "standalone"` (`.next/standalone/server.js`) and standard `npx next start -H 0.0.0.0 -p ${PORT}` as `USER node`.
-  - **React (`node:26-alpine`):** Serves Vite (`dist/`), CRA (`build/`), or `out/` static bundles via `serve@14` as `USER node` (avoiding Nginx `CAP_CHOWN`/`CAP_SETUID` failures under `cap_drop=["ALL"]`).
-  - **NestJS (`node:26-alpine`):** Compiles TypeScript and runs `start:prod` / `dist/main.js` as `USER node`.
-  - **Node.js (`node:26-alpine`):** Handles optional `build` plus `npm start`, `package.json#main`, or entry script as `USER node`.
-  - **Python (`python:3.12-slim`):** Auto-detects `Procfile`, Django (`manage.py` + `gunicorn`), FastAPI/Starlette (`uvicorn`), Flask (`gunicorn` / `create_app()`), or entry scripts as `USER appuser`.
+### 2. Lifecycle Controls, One-Click Rollback & Full Resource Cleanup
+- **Start & Restart:** Asynchronous health-checked boot transitions the deployment to `deploying` (**Booting** in UI) and waits for internal port health checks in a background monitor before re-attaching Traefik and flipping to **Live**.
+- **Stop:** Removes the Traefik YAML route first (so requests stop cleanly), disconnects Traefik from the deployment network, stops the container on disk, clears `projects.active_deployment_id`, sets status to `stopped`, and publishes an SSE update.
+- **Redeploy:** Prevents concurrent builds per project (`409 Conflict`) while keeping the current live container online until the new build passes health checks.
+- **One-Click Rollback:** Boots a previous stopped deployment while keeping current traffic online—automatically recreating the container from its local image with fresh decrypted `env_vars` if variables changed since that version was built—then swaps Traefik atomically once healthy.
+- **Clean Deletion (Deployments & Projects):** Protected by HeroUI `AlertDialog` confirmations; removes active Traefik routes, containers, built images, Redis stream/log keys, and isolated `minipaas-deploy-*` bridge networks so Docker's default 31-bridge subnet pool is never exhausted.
+- **Traefik Startup Reconciliation:** FastAPI's `lifespan` hook runs `sync_traefik_networks()` on boot so recreating `minipaas-traefik` automatically re-attaches it to all running `io.minipaas.project_id` networks.
 
-### Lifecycle Controls, Rollbacks & Resource Cleanup
+### 3. AES-256-GCM Encrypted Environment Variables
+- **Authenticated encryption at rest (`engine/app/core/crypto.py`):** Values are encrypted with a 256-bit key derived via SHA-256 from `ENV_ENCRYPTION_KEY`, a fresh 96-bit random nonce per write, and authenticated associated data (`AAD = "{project_id}:{key}"`) binding every ciphertext to its exact project and variable name.
+- **In-memory runtime injection & build-log redaction:** Plaintext is decrypted in memory only when booting containers (`containers.run(..., environment=...)`) or when the verified project owner calls `/reveal`. Secret values (4+ characters) are scrubbed as `[REDACTED]` from build log streams.
+- **Dedicated Environment UI (`/dashboard/projects/[id]/environment`):** Right-side HeroUI `Drawer` supporting **Single Variable** mode (with smart `KEY=VALUE` paste detection and secret mask `Switch`) and **Bulk `.env` Paste** mode.
+- **Configuration drift detection:** Compares `projects.env_updated_at` against the active deployment timestamp to trigger interactive **Redeploy Now** warning toasts and persistent `<Alert status="warning">` banners whenever variables change.
 
-- **Start & Restart:** Asynchronous boot flow moves deployments to `deploying` (**Booting** in UI) and runs health-checked cutover in a background thread before flipping to **Live**.
-- **Stop:** Removes the Traefik route file first, disconnects Traefik, stops the container on disk, clears `projects.active_deployment_id`, marks the row `stopped`, and emits an SSE event.
-- **Redeploy:** Guards against duplicate concurrent builds (`409 Conflict`) while keeping the active deployment serving traffic until cutover.
-- **One-Click Rollback:** Boots an older stopped container (recreating it from its local image if `env_vars` changed since it was built), waits for health checks, swaps Traefik atomically, and retires the previous live container.
-- **Full Deletion Cleanup:** Guarded by HeroUI `AlertDialog` confirmations; removes routes (when active), containers, images, Redis stream/log keys, and isolated `minipaas-deploy-*` bridge networks to prevent exhausting Docker's default 31-bridge network pool.
-- **Traefik Startup Reconciliation:** FastAPI's `lifespan` hook (`engine/app/main.py`) calls `sync_traefik_networks()` to re-attach `minipaas-traefik` to running `io.minipaas.project_id` networks if Traefik is recreated.
-
-### Encrypted Environment Variables
-
-- **AES-256-GCM at rest (`engine/app/core/crypto.py`):** Values are encrypted with a 256-bit key derived from `ENV_ENCRYPTION_KEY`, a fresh 96-bit random nonce per write, and associated authenticated data (`AAD = "{project_id}:{key}"`).
-- **In-memory injection & redaction:** Decrypted only when booting containers (`containers.run(..., environment=...)`) or on explicit owner reveal requests (`GET /api/v1/projects/{id}/env/{env_id}/reveal`). Secret values (4+ chars) are scrubbed as `[REDACTED]` in build log streams.
-- **Environment UI (`/dashboard/projects/[id]/environment`):** Right-side HeroUI `Drawer` with **Single Variable** (with smart `KEY=VALUE` paste detection and secret mask `Switch`) and **Bulk `.env` Paste** tabs.
-- **Drift detection:** Tracks `projects.env_updated_at` to display warning banners and interactive **Redeploy Now** toasts whenever variables change relative to the active deployment.
-
-### Live Build & Runtime Logs
-
-- **Console UI (`/dashboard/projects/deployments/[deploymentId]`):** Tabbed HeroUI viewer separating **Build Logs** and **Runtime Logs**.
-- **Build Logs:** Streamed line-by-line via Redis Stream SSE (`type: "build_log"`), buffered in Redis (`24h` TTL), and persisted to `deployments.build_logs` (200 KB cap).
-- **Runtime Logs:** Reads live container `stdout`/`stderr` (`GET /api/v1/deployments/{id}/logs?kind=runtime`) with live tail pause/resume, auto-follow, search filtering, and one-click copy.
-- **UI Privacy Hygiene:** Displays sequential `Deployment #1, #2, ...` labels, **Open App**, and **Copy Live URL** actions instead of exposing raw UUIDs, internal container names, image tags, or host paths in the UI.
+### 4. Vercel-Style Live Build & Runtime Logs
+- **Two-tab console (`/dashboard/projects/deployments/[deploymentId]`):** Built with HeroUI `Tabs` separating **Build Logs** and **Runtime Logs**.
+- **Build Logs:** Streamed line-by-line over Redis Stream SSE (`type: "build_log"`), buffered in Redis (`24h` TTL for mid-build page refreshes), and persisted to `deployments.build_logs` (capped at 200 KB) for historical inspection.
+- **Runtime Logs:** Fetches live container `stdout`/`stderr` with timestamps (`GET /api/v1/deployments/{id}/logs?kind=runtime`), live-tail pause/resume, auto-follow scrolling, line filtering, and one-click copy.
+- **UI Privacy Hygiene:** Uses sequential `Deployment #1, #2, ...` labels and clean **Open App** / **Copy Live URL** controls rather than exposing internal Docker container names, image digests, raw UUIDs, or host filesystem paths.
 
 ---
 
 ## Security & Isolation Model
 
-| Layer                 | Implementation                                                                    | Why It Matters                                                                                                   |
-| :-------------------- | :-------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------- |
-| **Container Sandbox** | gVisor (`runtime="runsc"`)                                                        | User-space kernel intercepts app syscalls before they hit the host Linux kernel.                                 |
-| **Least Privilege**   | `cap_drop=["ALL"]`, `no-new-privileges:true`, `privileged=False`, non-root `USER` | Blocks privilege escalation and limits blast radius inside app containers.                                       |
-| **Resource Caps**     | `512m` RAM/swap, `0.5` CPU (`nano_cpus=500_000_000`), `100` PIDs                  | Prevents noisy-neighbor apps or fork bombs from starving the host VM.                                            |
-| **Network Isolation** | One bridge network per deployment (`minipaas-deploy-{id}`)                        | Deployed apps cannot see or scan one another; Traefik joins only active networks.                                |
-| **Reverse Proxy**     | Traefik v3 File Provider (no `/var/run/docker.sock` mount)                        | Compromising the proxy does not grant Docker daemon access.                                                      |
-| **Auth & Ownership**  | Better-Auth (`drizzleAdapter` + `jwt` / `jwks`) verified in FastAPI (`deps.py`)   | Enforces `401` on missing/invalid JWTs and `403` on `Project.user_id` or `io.minipaas.user_id` label mismatches. |
-| **Secrets at Rest**   | AES-256-GCM with per-write 96-bit nonce + `AAD`                                   | Ties ciphertext to the specific `project_id:key` pair and prevents value swapping across rows.                   |
+| Layer | Implementation | Why It Matters |
+| :--- | :--- | :--- |
+| **Syscall Sandbox** | gVisor (`runtime="runsc"`) | User-space application kernel intercepts container syscalls before they reach the host Linux kernel. |
+| **Least Privilege** | `cap_drop=["ALL"]`, `no-new-privileges:true`, `privileged=False`, non-root `USER` | Strips Linux root capabilities and blocks setuid/privilege escalation inside app containers. |
+| **Resource Quotas** | `512m` RAM & swap, `0.5` CPU (`nano_cpus=500_000_000`), `100` PIDs | Prevents runaway builds, memory leaks, or fork bombs from starving the host. |
+| **Network Isolation** | Dedicated bridge per deployment (`minipaas-deploy-{short_id}`) | Containers cannot discover or scan neighbor deployments; Traefik joins only active networks. |
+| **Reverse Proxy** | Traefik v3.8 File Provider (no `/var/run/docker.sock`) | Eliminates Docker-socket privilege escalation if the edge proxy is ever compromised. |
+| **Auth & Ownership** | Better-Auth JWT (`EdDSA`/`RS256`/`ES256`) verified against Postgres `jwks` in FastAPI | Enforces `401` on missing/expired tokens and `403` on `Project.user_id` or `io.minipaas.user_id` mismatches. |
+| **Secrets at Rest** | AES-256-GCM (`enc:v1:...`) with 96-bit random nonce + `project_id:key` AAD | Protects database snapshots and prevents cross-project or cross-key ciphertext tampering. |
 
 ---
 
 ## Engineering Challenges Solved
 
-1. **Legacy Docker SDK Dropping `node_modules`:** Python's `docker_client.api.build` uses Docker's legacy v1 builder, which dropped `node_modules` during multi-stage `COPY --from` steps. Switching to `subprocess.Popen` invoking `docker buildx build --load --progress=plain` fixed multi-stage builds while keeping live log streaming and existing `containers.run` orchestration untouched.
-2. **Self-Stopping New Deployments (`Exited (143)`):** `retire_old_deployments()` initially compared a 12-character `short_id` against Docker's 64-character full `container.id`, causing every new deploy to send `SIGTERM` to itself seconds after boot. Checking full 64-char IDs (with a defensive `.short_id` check) fixed zero-downtime cutovers.
-3. **Static SPAs Crashing Under `cap_drop=["ALL"]`:** Serving React builds with Nginx failed without `CAP_CHOWN`/`CAP_SETUID`. Switching React outputs to `serve@14` under non-root `USER node` kept capability dropping intact across every stack.
-4. **Slow Host (VirtualBox + gVisor) Boot Timeouts & DB Pool Exhaustion:** Increased boot/build timeouts (`CONTAINER_BOOT_TIMEOUT_SECONDS=900`, `BUILD_TIMEOUT_SECONDS=1200`), built a multi-tool internal `HEALTHCHECK` (`nc`, `wget`, `curl`, `node`, `python3` socket fallback), and refactored the 15-minute SSE handler so it does not hold open SQLAlchemy pool connections.
-5. **HeroUI v3 Token Collisions:** Removed conflicting duplicate `--muted` / `--accent` CSS variable overrides in `web/src/app/globals.css` to restore Light/Dark mode contrast across `Drawer` and `Tabs`.
+1. **Docker SDK Legacy Builder Dropping `node_modules`:** Python's `docker_client.api.build` invokes Docker's legacy v1 builder, which silently dropped `node_modules` across multi-stage `COPY --from` layers. Driving `docker buildx build --load --progress=plain` via `subprocess.Popen` (`DOCKER_BUILDKIT=1`) solved multi-stage builds while streaming plain-text progress straight to Redis SSE.
+2. **Self-Terminating Cutovers (`Exited (143)`):** `retire_old_deployments()` originally compared a 12-char `short_id` against Docker's 64-char `container.id`, causing newly promoted deployments to `SIGTERM` themselves right after cutover. Comparing full 64-char IDs (with a defensive `short_id` check) made blue/green cutovers deterministic.
+3. **Static React SPAs Failing Under `cap_drop=["ALL"]`:** Standard `nginx:alpine` images require `CAP_CHOWN` and `CAP_SETUID` at startup. Serving compiled React bundles with pre-installed `serve@14` under non-root `USER node` preserved `cap_drop=["ALL"]` across all 5 stacks.
+4. **Slow VirtualBox + gVisor Startup & SQLAlchemy Pool Exhaustion:** Tuned build/boot budgets (`BUILD_TIMEOUT_SECONDS=1200`, `CONTAINER_BOOT_TIMEOUT_SECONDS=900`), added multi-binary internal health probes (`nc`, `wget`, `curl`, `node`, and `python3` socket fallback for `python:3.12-slim`), and refactored long-lived SSE connections to verify auth with a short-lived DB session instead of holding a SQLAlchemy pool connection open for 15 minutes.
+5. **Authenticated Browser SSE & HeroUI v3 Theme Tokens:** Used `@microsoft/fetch-event-source` with cached/auto-refreshing Better-Auth JWTs (since native `EventSource` cannot send `Authorization: Bearer` headers) and resolved CSS variable collisions between shadcn sidebar utilities and HeroUI v3's `--muted` / `--accent` tokens.
 
 ---
 
 ## Tech Stack
 
-- **Frontend (`web/`):** Next.js 16 (App Router), TypeScript, HeroUI v3, Tailwind CSS, Drizzle ORM, Better-Auth (`jwt` + `jwks` plugins), `pnpm`
-- **Engine (`engine/`):** Python, FastAPI, unified async worker (`uv`), SQLAlchemy / PostgreSQL driver, `redis-py`, `cryptography` (`AESGCM`), Docker SDK (`docker`) + BuildKit CLI (`docker buildx`)
-- **Infrastructure:** PostgreSQL 16 (`postgres:16-alpine`), Redis 7 (`redis:7-alpine`), Traefik v3.8 (`traefik:v3.8`), gVisor (`runsc`), Docker Compose (`docker-compose.yaml`)
+- **Frontend (`web/`):** Next.js 16.5 (App Router), React 19, TypeScript, HeroUI v3 (`@heroui/react`), Tailwind CSS v4, TanStack Query v5, React Hook Form + Zod v4, `@microsoft/fetch-event-source`, Drizzle ORM (`postgres.js`), Better-Auth (`jwt` + `jwks`), `pnpm`
+- **Control Plane & Worker (`engine/`):** Python 3.13+, FastAPI, SQLAlchemy 2.1 + `psycopg` (v3), `redis-py`, `PyJWT` + `cryptography` (`AESGCM` & JWKS public keys), `docker` SDK, Docker BuildKit CLI (`docker buildx`), `uv`
+- **Infrastructure (`docker-compose.yaml`):** PostgreSQL 16 (`postgres:16-alpine`), Redis 7 (`redis:7-alpine`), Traefik v3.8 (`traefik:v3.8`), gVisor (`runsc`)
 
 ---
 
-## API Overview (Authenticated via Better-Auth JWT)
+## API Overview
 
-| Method   | Endpoint                                     | Purpose                                                          |
-| :------- | :------------------------------------------- | :--------------------------------------------------------------- |
-| `GET`    | `/api/v1/deployments/{id}/events`            | SSE stream for deployment phases and live `build_log` lines      |
-| `GET`    | `/api/v1/deployments/{id}/logs?kind=runtime` | Live container `stdout`/`stderr` logs                            |
-| `POST`   | `/api/v1/deployments/{id}/stop`              | Remove route, disconnect Traefik, stop container                 |
-| `POST`   | `/api/v1/deployments/{id}/start`             | Async health-checked boot + cutover                              |
-| `POST`   | `/api/v1/deployments/{id}/restart`           | Async health-checked restart + cutover                           |
-| `POST`   | `/api/v1/deployments/{id}/redeploy`          | Queue fresh build from GitHub (`409` if build active)            |
-| `POST`   | `/api/v1/projects/{id}/new-deployment`       | Trigger a new deployment for a project                           |
-| `POST`   | `/api/v1/deployments/{id}/rollback`          | Boot previous version (recreating if env changed) & swap Traefik |
-| `DELETE` | `/api/v1/deployments/{id}`                   | Delete container, image, Redis keys, route (if active) & network |
-| `DELETE` | `/api/v1/projects/{id}`                      | Delete project and clean up all associated Docker resources      |
-| `GET`    | `/api/v1/projects/{id}/env/{env_id}/reveal`  | Owner-only decryption and reveal of an environment variable      |
+All `/api/v1/*` control routes require `Authorization: Bearer <Better-Auth JWT>` (except `GET /health`).
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/api/v1/projects` | Pre-flight validate public GitHub repo + stack, create project & queue build |
+| `GET` | `/api/v1/projects` | List authenticated user's projects with active & latest deployment state |
+| `GET` | `/api/v1/projects/{id}/detail` | Fetch single project summary, active deployment, and env drift state |
+| `GET` | `/api/v1/projects/{id}` | List deployment history for a project |
+| `POST` | `/api/v1/projects/{id}/new-deployment` | Queue a new deployment (`409` if a build is already running) |
+| `DELETE` | `/api/v1/projects/{id}` | Delete project, Traefik route, all containers/images, networks & env vars |
+| `GET` | `/api/v1/projects/{id}/env` | List project environment variables (secret values masked) |
+| `POST` | `/api/v1/projects/{id}/env` | Encrypt (`AES-256-GCM`) and upsert an environment variable |
+| `POST` | `/api/v1/projects/{id}/env/bulk` | Bulk encrypt & import parsed `.env` `KEY=VALUE` pairs |
+| `GET` | `/api/v1/projects/{id}/env/{env_id}/reveal` | Owner-only decryption of a single secret value |
+| `PATCH` | `/api/v1/projects/{id}/env/{env_id}` | Update & re-encrypt an environment variable |
+| `DELETE` | `/api/v1/projects/{id}/env/{env_id}` | Delete an environment variable and flag redeploy drift |
+| `GET` | `/api/v1/deployments/{id}` | Fetch deployment details, sequential number, and live endpoint state |
+| `GET` | `/api/v1/deployments/{id}/events` | SSE stream for lifecycle status transitions and live `build_log` lines |
+| `GET` | `/api/v1/deployments/{id}/logs` | Fetch persisted/buffered `build` logs or live container `runtime` logs |
+| `POST` | `/api/v1/deployments/{id}/start` | Async health-checked start of a stopped container + Traefik cutover |
+| `POST` | `/api/v1/deployments/{id}/restart` | Async health-checked container restart + Traefik cutover |
+| `POST` | `/api/v1/deployments/{id}/stop` | Remove Traefik route, disconnect proxy, and stop container |
+| `POST` | `/api/v1/deployments/{id}/redeploy` | Queue a fresh build from GitHub with zero-downtime cutover |
+| `POST` | `/api/v1/deployments/{id}/rollback` | Zero-downtime rollback to a previous container (re-injecting env if changed) |
+| `DELETE` | `/api/v1/deployments/{id}` | Destroy deployment container, image, Redis keys, route (if active) & network |
 
 ---
 
@@ -205,27 +213,42 @@ sequenceDiagram
 
 ```text
 mini-paas/
-├── docker-compose.yaml                      # PostgreSQL 16, Redis 7, Traefik v3.8
+├── docker-compose.yaml                      # PostgreSQL 16 (5444), Redis 7 (6379), Traefik v3.8 (80)
 ├── engine/
+│   ├── .env.example                         # Engine & worker environment template
+│   ├── pyproject.toml                       # Python 3.13+ dependencies managed with uv
 │   └── app/
-│       ├── main.py                          # FastAPI app + lifespan sync_traefik_networks()
+│       ├── main.py                          # FastAPI entrypoint + lifespan sync_traefik_networks()
 │       ├── api/
-│       │   └── deps.py                      # Better-Auth JWKS verification & ownership guards
+│       │   ├── deps.py                      # Better-Auth JWKS JWT verification & DB/Docker/Redis deps
+│       │   └── v1/                          # projects.py, deployments.py, env_vars.py, containers.py
 │       ├── clients/
-│       │   └── traefik/dynamic/             # Bind-mounted Traefik YAML directory (.gitkeep)
+│       │   ├── docker_engine.py             # Pre-flight Git checks, 5 stack Dockerfiles, Traefik YAML
+│       │   └── traefik/dynamic/             # Bind-mounted Traefik route directory (.gitkeep)
 │       ├── core/
-│       │   ├── config.py                    # Timeouts & runtime configuration
-│       │   └── crypto.py                    # AES-256-GCM env var encryption
+│       │   ├── config.py                    # Pydantic settings, timeouts & domain config
+│       │   └── crypto.py                    # AES-256-GCM encryption/decryption with AAD binding
+│       ├── models/                          # SQLAlchemy models (user, project, deployments, env_var)
+│       ├── services/                        # deployer.py, env_vars.py, events.py
 │       └── workers/
-│           └── worker.py                    # Unified build, health-check & cutover worker
+│           └── worker.py                    # Unified clone -> BuildKit -> healthcheck -> cutover loop
 └── web/
-    ├── drizzle/                             # Versioned SQL migrations (0006–0009+)
-    └── src/app/
-        ├── globals.css                      # HeroUI v3 theme variables
-        └── dashboard/projects/
-            ├── new/                         # 2-step stack selector & pre-flight validation
-            ├── [id]/environment/            # Encrypted env vars + right-side Drawer
-            └── deployments/[deploymentId]/  # Live build & runtime logs console
+    ├── .env.example                         # Next.js, Drizzle & Better-Auth environment template
+    ├── drizzle/                             # Versioned SQL migrations (0000–0009)
+    └── src/
+        ├── app/
+        │   ├── globals.css                  # HeroUI v3 + sidebar theme tokens
+        │   ├── auth/                        # Login & Signup pages
+        │   └── (protected)/dashboard/
+        │       ├── page.tsx                 # Overview KPIs, quick actions & recent activity feed
+        │       └── projects/
+        │           ├── page.tsx             # Searchable, filterable projects grid
+        │           ├── new/                 # 2-step stack selector & pre-flight repo verification
+        │           ├── [id]/page.tsx        # Project controls, history & one-click rollback
+        │           ├── [id]/environment/    # Encrypted env vars + right-side HeroUI Drawer
+        │           └── deployments/[deploymentId]/ # 5-stage pipeline & Build/Runtime logs console
+        ├── hooks/                           # TanStack Query hooks + authenticated SSE log stream hook
+        └── server/                          # Drizzle schema & Better-Auth server/client config
 ```
 
 ---
@@ -233,41 +256,31 @@ mini-paas/
 ## Local Setup (Ubuntu Linux + gVisor)
 
 ### Prerequisites
-
-- Linux host or Ubuntu Server VM with **Docker Engine**, **Docker BuildKit (`buildx`)**, and **gVisor (`runsc`)** registered as a Docker runtime
-- **Node.js** + **`pnpm`** (for `web/`)
-- **Python 3.12+** + **`uv`** (for `engine/`)
+- Linux host or Ubuntu Server VM with **Docker Engine**, **Docker BuildKit (`docker buildx`)**, and **gVisor (`runsc`)** registered in `/etc/docker/daemon.json`
+- **Node.js 20+** and **`pnpm`** (for `web/`)
+- **Python 3.13+** and **`uv`** (for `engine/` — `uv python install 3.13` installs Python 3.13 automatically)
 - **`git`** installed on the host running `engine/`
 
 ### 1. Start Core Infrastructure
-
-From the repository root, bring up PostgreSQL (`5444:5432`), Redis (`6379:6379`), and Traefik (`80:80`):
+From the repository root, start PostgreSQL (`5444:5432`), Redis (`6379:6379`), and Traefik (`80:80`):
 
 ```bash
 docker compose up -d
 ```
 
-### 2. Configure Environment Variables
+### 2. Configure Environment Files
+Copy the example templates and fill in your secrets (never commit `.env` files):
 
-Create `.env` files in `web/` and `engine/` matching your local setup (never commit real secrets). Key variables include:
-
-```env
-# Database & Redis
-DATABASE_URL="postgres://minipaas:<password>@localhost:5444/minipaas"
-REDIS_URL="redis://localhost:6379"
-
-# Auth (Better-Auth)
-BETTER_AUTH_SECRET="<random-32+-char-secret>"
-BETTER_AUTH_URL="http://localhost:3000"
-
-# Engine & Routing
-BASE_DOMAIN="localhost"
-ENV_ENCRYPTION_KEY="<strong-random-key>"
-CONTAINER_BOOT_TIMEOUT_SECONDS=900
-BUILD_TIMEOUT_SECONDS=1200
+```bash
+cp web/.env.example web/.env
+cp engine/.env.example engine/.env
 ```
 
-### 3. Apply Database Migrations & Start `web/`
+- **`web/.env`** uses `postgresql://...` (for Drizzle / `postgres.js`) and points `NEXT_PUBLIC_API_BASE_URL` to `http://localhost:8000/api/v1`.
+- **`engine/.env`** uses `postgresql+psycopg://...` (required by SQLAlchemy 2 + `psycopg` v3).
+- *Split host/VM tip:* If you run `web/` on your host machine and `engine/` + Docker inside an Ubuntu VM, replace `localhost` / `127.0.0.1` with your VM's IP address and add your frontend URL to `CORS_ORIGINS` in `engine/.env`.
+
+### 3. Run Database Migrations & Start `web/`
 
 ```bash
 cd web
@@ -277,36 +290,36 @@ pnpm dev
 ```
 
 ### 4. Start the FastAPI Control Plane & Unified Worker
-
-In two terminals inside `engine/`:
+Open two terminals in `engine/`:
 
 ```bash
-# Terminal 1 — FastAPI API
+# Terminal 1 — FastAPI Control Plane
+cd engine
+uv sync
 uv run uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
-# Terminal 2 — Unified Build & Deployment Worker
+# Terminal 2 — Unified Build, Health-Check & Cutover Worker
+cd engine
 uv run python -m app.workers.worker
 ```
 
-Open `http://localhost:3000` in your browser. Deployed apps resolve at `http://{project_id}.{BASE_DOMAIN}` (default `http://{project_id}.localhost`).
+Open `http://localhost:3000` to sign up and deploy a public GitHub repository. Live containers route automatically at `http://{project_id}.{BASE_DOMAIN}` (default `http://{project_id}.localhost`).
 
 ---
 
 ## Why Not Just Use Coolify?
 
-For real client production servers, using an established tool like **Coolify** (or plain Docker Compose + GitHub Actions) makes more sense than maintaining a custom PaaS—Coolify already solves multi-server SSH orchestration, automatic Let's Encrypt TLS, backups, and managed databases.
+For production workloads, established platforms like **Coolify** (or managed PaaS providers) are the right operational choice—they already ship multi-server SSH management, automated Let's Encrypt TLS, backups, and managed database services.
 
-Mini-PaaS exists for two deliberate reasons:
-
-1. **Learning the internals:** Implementing BuildKit pipelines, async workers, health-checked cutovers, and Docker networking directly rather than treating deployment platforms as black boxes.
-2. **Exploring a stricter single-host sandbox model:** Coolify's security model assumes trusted team members who control the server (write access to Compose/host mounts maps to root on the host), whereas Mini-PaaS practices isolating untrusted app containers via **gVisor (`runsc`)**, dropped capabilities, per-deployment networks, and a reverse proxy with zero Docker socket access.
+Mini-PaaS was built intentionally for two engineering goals:
+1. **Building the primitives firsthand:** Implementing BuildKit subprocess streaming, health-gated zero-downtime cutovers, JWKS cross-service auth, and AES-256-GCM secret injection from scratch rather than treating PaaS orchestration as a black box.
+2. **Hardening single-host untrusted execution:** Coolify assumes trusted operators (Compose/volume access maps to host privileges), whereas Mini-PaaS focuses on sandboxing app containers with **gVisor (`runsc`)**, `cap_drop=["ALL"]`, per-deployment network isolation, and a reverse proxy with zero Docker socket access.
 
 ---
 
 ## Known Trade-Offs & Roadmap (v2)
 
-- **Background-thread boot operations:** `start` / `restart` run `_complete_container_boot_and_cutover()` inside a FastAPI background thread; if the API restarts mid-boot, a deployment can remain in `deploying`. Moving those operations into the Redis worker queue is the next reliability upgrade.
-- **Single-command Compose packaging:** Containerizing `web` (`output: "standalone"` + one-shot `drizzle-kit migrate` service), `api`, and `worker` (with `docker` CLI + `buildx` plugin) alongside `postgres`, `redis`, and `traefik`.
-- **Interactive browser terminal:** `@xterm/xterm` connected to a FastAPI WebSocket bridged to `docker exec /bin/sh` with short-lived JWTs.
-- **Zero-config multi-language builds:** Plugging **Railpack** in front of the existing `docker buildx build` command for automatic build plans beyond the 5 built-in stack templates.
-- **Custom domains & TLS:** Adding Let's Encrypt resolvers and custom domain mapping in Traefik for VPS deployments.
+- **Move `start` / `restart` / `rollback` health monitors into Redis worker:** Currently `_complete_container_boot_and_cutover()` runs in a FastAPI daemon thread so it isn't blocked behind long image builds in the single-process worker; moving lifecycle monitors into a dedicated async worker pool will make mid-boot API restarts resilient.
+- **Single-command Docker Compose packaging:** Containerizing `web` (`output: "standalone"` + one-shot `drizzle-kit migrate` service), `api`, and `worker` alongside `postgres`, `redis`, and `traefik`.
+- **Custom domains & automatic TLS:** Adding Traefik ACME / Let's Encrypt certificate resolvers and custom domain mapping for public VPS deployments.
+- **Interactive container shell:** Short-lived JWT-authenticated WebSocket bridge from `@xterm/xterm` to `docker exec /bin/sh`.

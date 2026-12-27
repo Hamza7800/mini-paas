@@ -4,146 +4,116 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
-  Box,
   Check,
   Container,
-  Database,
   GitBranch,
-  Globe,
+  KeyRound,
+  Layers,
   Menu,
+  RefreshCw,
   Rocket,
-  Server,
-  ShieldCheck,
+  Shield,
   Terminal,
-  Webhook,
   X,
-  Zap,
 } from "lucide-react";
 import { Button, Card, Chip } from "@heroui/react";
 import { authClient } from "@/server/better-auth/auth-client";
 
 const navLinks = [
   { label: "Features", href: "#features" },
-  { label: "How it works", href: "#how-it-works" },
-  { label: "Pricing", href: "#pricing" },
+  { label: "How It Works", href: "#how-it-works" },
+  { label: "Security", href: "#security" },
 ];
 
 const FEATURES = [
   {
+    icon: Layers,
+    title: "5 Stacks + Custom Dockerfiles",
+    description:
+      "Pre-flight Git verification for Next.js, React, NestJS, Node.js, and Python—generating hardened non-root multi-stage Dockerfiles or honoring your own.",
+  },
+  {
+    icon: Shield,
+    title: "gVisor (runsc) Sandboxing",
+    description:
+      "Every container runs inside Google's gVisor user-space kernel with cap_drop=ALL, strict CPU/RAM/PID limits, and its own isolated bridge network.",
+  },
+  {
     icon: GitBranch,
-    title: "Git Push to Deploy",
+    title: "Zero-Socket Traefik v3 Routing",
     description:
-      "Connect your GitHub repository and deploy automatically on every push with isolated preview URLs per pull request.",
+      "Traefik runs strictly on the File Provider with atomic YAML swaps—never mounting /var/run/docker.sock into the edge reverse proxy.",
   },
   {
-    icon: Container,
-    title: "Docker & Nixpacks Native",
+    icon: RefreshCw,
+    title: "Zero-Downtime Cutover & Rollback",
     description:
-      "Bring your own Dockerfile or let our zero-config buildpack detect Next.js, Node, Python, Go, or Rust automatically.",
+      "New deployments pass internal TCP/HTTP health probes before traffic switches. Stopped containers stay ready on disk for one-click rollback.",
   },
   {
-    icon: Database,
-    title: "One-Click Databases",
+    icon: KeyRound,
+    title: "AES-256-GCM Encrypted Secrets",
     description:
-      "Spin up managed Postgres, Redis, and MySQL instances alongside your apps with private internal networking.",
-  },
-  {
-    icon: Globe,
-    title: "Instant Custom Domains",
-    description:
-      "Point any domain or wildcard subdomain and get zero-downtime routing with auto-renewing Let's Encrypt TLS certificates.",
+      "Environment variables are encrypted at rest with per-write nonces and project:key AAD binding, decrypted in memory at container boot, and redacted from build logs.",
   },
   {
     icon: Terminal,
     title: "Live Build & Runtime Logs",
     description:
-      "Stream real-time container stdout, build steps, and CPU/memory metrics directly in your browser.",
-  },
-  {
-    icon: Webhook,
-    title: "Webhooks & Rollbacks",
-    description:
-      "Trigger external workflows on deploy events and roll back to any previous immutable container image in one click.",
+      "Watch Docker BuildKit output stream line-by-line over authenticated Redis Stream SSE and inspect live container stdout/stderr in a two-tab console.",
   },
 ];
 
 const STEPS = [
   {
     step: "01",
-    title: "Connect your repo",
+    title: "Select Stack & Verify Repo",
     description:
-      "Select a GitHub repository or provide a container image URI. Environment variables sync securely.",
+      "Choose Next.js, React, NestJS, Node.js, or Python and paste a public GitHub URL. Mini-PaaS runs an instant blobless Git check before queuing a build.",
   },
   {
     step: "02",
-    title: "Automated container build",
+    title: "BuildKit Build & gVisor Boot",
     description:
-      "We build your app inside an isolated rootless container with layer caching for sub-minute deploys.",
+      "A unified Python worker builds a multi-stage image via BuildKit, boots the container in gVisor on a dedicated bridge network, and polls health checks.",
   },
   {
     step: "03",
-    title: "Live on global edge",
+    title: "Atomic Zero-Downtime Cutover",
     description:
-      "Your service goes live on an HTTPS *.yourpaas.app URL with health checks and automatic restarts.",
+      "Once healthy, Traefik attaches to the new network, swaps the route YAML atomically via os.replace(), and cleanly retires the previous version.",
   },
 ];
 
-const plans = [
-  {
-    name: "Hobby",
-    price: "$0",
-    period: "/month",
-    description: "For side projects, prototypes, and personal APIs.",
-    features: [
-      "Up to 3 active services",
-      "512 MB RAM / 0.5 vCPU per container",
-      "1 shared Postgres or Redis instance",
-      "Automatic HTTPS & *.yourpaas.app domain",
-      "Community support",
-    ],
-    cta: "Start for free",
-    href: "/auth/signup",
-    highlighted: false,
-  },
-  {
-    name: "Pro",
-    price: "$15",
-    period: "/month",
-    description: "For production apps, teams, and background workers.",
-    features: [
-      "Unlimited services & preview environments",
-      "Up to 8 GB RAM / 4 vCPU scaling",
-      "Dedicated Postgres, Redis & persistent volumes",
-      "Unlimited custom domains & wildcard SSL",
-      "30-day log retention & deploy webhooks",
-    ],
-    cta: "Deploy with Pro",
-    href: "/auth/signup",
-    highlighted: true,
-  },
+const SECURITY_PILLARS = [
+  "gVisor (runsc) syscall interception per container",
+  "No /var/run/docker.sock mounted on Traefik v3.8",
+  "Dedicated bridge network per deployment (minipaas-deploy-*)",
+  "All Linux capabilities dropped (cap_drop=ALL + no-new-privileges)",
+  "512 MB memory, 0.5 CPU, and 100 PID hard limits",
+  "AES-256-GCM secret encryption with AAD tamper protection",
+  "Better-Auth EdDSA/RS256 JWT verification via Postgres JWKS",
 ];
 
 export default function LandingPage() {
-  const { data, isPending } = authClient.useSession();
+  const { data } = authClient.useSession();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground selection:bg-primary/20">
-      {/* Custom Responsive Navbar */}
-      <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/80 backdrop-blur-md">
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      {/* Navbar */}
+      <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-          {/* Brand */}
           <Link
             href="/"
-            className="flex items-center gap-2.5 font-bold text-lg"
+            className="flex items-center gap-2.5 font-bold text-lg tracking-tight"
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
-              <Rocket className="h-5 w-5" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-secondary text-foreground">
+              <Container className="h-5 w-5" />
             </div>
-            <span>ShipDeck</span>
+            <span>Mini-PaaS</span>
           </Link>
 
-          {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-8">
             {navLinks.map((item) => (
               <a
@@ -156,24 +126,24 @@ export default function LandingPage() {
             ))}
           </nav>
 
-          {/* Desktop Auth CTAs */}
           <div className="hidden md:flex items-center gap-3">
             {data?.user ? (
-              <>
-                <Link href="/dashboard">
-                  <Button size="sm">Dashboard</Button>
-                </Link>
-              </>
+              <Link href="/dashboard">
+                <Button size="sm">
+                  Go to Dashboard
+                  <ArrowRight className="ml-1.5 h-4 w-4" />
+                </Button>
+              </Link>
             ) : (
               <>
                 <Link href="/auth/login">
-                  <Button variant="ghost" size="sm">
+                  <Button variant="secondary" size="sm">
                     Log in
                   </Button>
                 </Link>
                 <Link href="/auth/signup">
                   <Button size="sm">
-                    Get started
+                    Get Started
                     <ArrowRight className="ml-1.5 h-4 w-4" />
                   </Button>
                 </Link>
@@ -181,13 +151,12 @@ export default function LandingPage() {
             )}
           </div>
 
-          {/* Mobile Hamburger Button */}
           <button
             type="button"
             aria-label="Toggle navigation menu"
             aria-expanded={mobileMenuOpen}
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="inline-flex md:hidden items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="inline-flex md:hidden items-center justify-center rounded-lg p-2 text-muted-foreground hover:bg-surface-secondary hover:text-foreground"
           >
             {mobileMenuOpen ? (
               <X className="h-5 w-5" />
@@ -197,7 +166,6 @@ export default function LandingPage() {
           </button>
         </div>
 
-        {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="border-t border-border/60 bg-background px-4 py-4 md:hidden">
             <nav className="flex flex-col gap-3">
@@ -206,18 +174,18 @@ export default function LandingPage() {
                   key={item.href}
                   href={item.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="rounded-md px-2 py-1.5 text-sm font-medium text-muted-foreground hover:bg-surface-secondary hover:text-foreground"
                 >
                   {item.label}
                 </a>
               ))}
               <div className="mt-2 flex flex-col gap-2 border-t border-border/60 pt-3">
                 {data?.user ? (
-                  <>
-                    <Link href="/dashboard">
-                      <Button size="sm">Dashboard</Button>
-                    </Link>
-                  </>
+                  <Link href="/dashboard">
+                    <Button size="sm" className="w-full">
+                      Go to Dashboard
+                    </Button>
+                  </Link>
                 ) : (
                   <>
                     <Link
@@ -232,7 +200,7 @@ export default function LandingPage() {
                       href="/auth/signup"
                       onClick={() => setMobileMenuOpen(false)}
                     >
-                      <Button className="w-full">Get started</Button>
+                      <Button className="w-full">Get Started</Button>
                     </Link>
                   </>
                 )}
@@ -244,36 +212,37 @@ export default function LandingPage() {
 
       <main className="flex-1">
         {/* Hero Section */}
-        <section className="relative overflow-hidden border-b border-border/60 py-20 sm:py-28">
+        <section className="relative overflow-hidden border-b border-border/60 py-20 sm:py-26">
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-3xl text-center">
               <div className="mb-6 flex justify-center">
-                <Chip
-                  variant="soft"
-                  color="accent"
-                  className="px-3 py-1 text-xs font-medium"
-                >
-                  <Zap className="mr-1.5 inline h-3.5 w-3.5" />
-                  Zero-config containers, databases &amp; preview URLs
+                <Chip variant="soft" color="success" className="px-3 py-1 text-xs">
+                  gVisor Sandboxed · Traefik v3 File Provider · Zero-Downtime Cutovers
                 </Chip>
               </div>
 
-              <h1 className="text-4xl font-extrabold tracking-tight sm:text-6xl">
-                Push your code.{" "}
-                <span className="text-primary">We run the infrastructure.</span>
+              <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">
+                Self-hosted container deployments,{" "}
+                <span className="underline decoration-border underline-offset-8">
+                  engineered from scratch.
+                </span>
               </h1>
 
-              <p className="mt-6 text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Deploy full-stack apps, Docker containers, background workers,
-                and managed Postgres databases from a single Git push—without
-                touching Kubernetes or YAML.
+              <p className="mt-6 text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Turn public GitHub repositories into isolated, health-checked
+                containers with live BuildKit SSE logs, AES-256-GCM encrypted
+                secrets, one-click rollbacks, and zero-socket Traefik dynamic
+                routing.
               </p>
 
               <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-                <Link href="/auth/signup" className="w-full sm:w-auto">
+                <Link
+                  href={data?.user ? "/dashboard/projects/new" : "/auth/signup"}
+                  className="w-full sm:w-auto"
+                >
                   <Button size="lg" className="w-full sm:w-auto">
-                    Deploy your first app
-                    <ArrowRight className="ml-2 h-4 w-4" />
+                    <Rocket className="mr-2 h-4 w-4" />
+                    {data?.user ? "Deploy a Project" : "Deploy Your First App"}
                   </Button>
                 </Link>
                 <a href="#how-it-works" className="w-full sm:w-auto">
@@ -282,15 +251,15 @@ export default function LandingPage() {
                     size="lg"
                     className="w-full sm:w-auto"
                   >
-                    See how it works
+                    Explore Architecture
                   </Button>
                 </a>
               </div>
             </div>
 
-            {/* Interactive Terminal / Deploy Preview Card */}
+            {/* Realistic Mini-PaaS Build & Cutover Console Preview */}
             <div className="mx-auto mt-14 max-w-3xl">
-              <Card className="overflow-hidden border border-border/80 bg-zinc-950 text-zinc-100 shadow-2xl">
+              <Card className="overflow-hidden border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl p-0">
                 <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/90 px-4 py-3">
                   <div className="flex items-center gap-2">
                     <span className="h-3 w-3 rounded-full bg-red-500/80" />
@@ -298,69 +267,75 @@ export default function LandingPage() {
                     <span className="h-3 w-3 rounded-full bg-emerald-500/80" />
                   </div>
                   <span className="font-mono text-xs text-zinc-400">
-                    deploy — main@8f3c21a
+                    minipaas.worker — Deployment #2 (nextjs)
                   </span>
                   <span className="rounded bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-400">
                     LIVE
                   </span>
                 </div>
 
-                <Card.Content className="p-5 font-mono text-xs sm:text-sm leading-relaxed space-y-2">
-                  <div className="text-zinc-400">$ git push origin main</div>
-                  <div className="text-sky-400">
-                    → Building container from Dockerfile (Node 22 Alpine)...
+                <div className="p-5 font-mono text-xs leading-relaxed space-y-2">
+                  <div className="text-sky-400 font-semibold">
+                    [14:02:11] ▶ Stage 1/4: Cloning public repository (nextjs)...
+                  </div>
+                  <div className="text-emerald-400">
+                    [14:02:13] ✓ Repository cloned &amp; verified against Next.js stack.
+                  </div>
+                  <div className="text-sky-400 font-semibold">
+                    [14:02:14] ▶ Stage 2/4: Building multi-stage image via Docker BuildKit...
                   </div>
                   <div className="text-zinc-300">
-                    ✓ Image built in 9.4s (sha256:8f41b2e)
+                    [14:02:48] ✓ Image built and sandboxed container started (runtime=runsc, cap_drop=ALL).
                   </div>
-                  <div className="text-zinc-300">
-                    ✓ Connected private network to{" "}
-                    <span className="text-amber-300">postgres-prod</span> &amp;{" "}
-                    <span className="text-amber-300">redis-cache</span>
+                  <div className="text-sky-400 font-semibold">
+                    [14:02:49] ▶ Stage 3/4: Waiting for internal port 3000 health probes...
                   </div>
-                  <div className="text-zinc-300">
-                    ✓ Issued TLS certificate via Let&apos;s Encrypt
+                  <div className="text-emerald-400">
+                    [14:02:56] ✓ Health checks passed!
                   </div>
-                  <div className="pt-2 text-emerald-400 font-semibold">
-                    🚀 Live at https://shipyard.app
+                  <div className="text-sky-400 font-semibold">
+                    [14:02:56] ▶ Stage 4/4: Atomic Traefik YAML swap &amp; retiring Deployment #1...
                   </div>
-                </Card.Content>
+                  <div className="pt-1 text-emerald-400 font-semibold">
+                    [14:02:58] ✓ Deployment #2 is LIVE with zero downtime.
+                  </div>
+                </div>
               </Card>
             </div>
           </div>
         </section>
 
-        {/* Features Grid */}
+        {/* Core Features Grid */}
         <section
           id="features"
-          className="border-t border-border/60 bg-muted/30 py-20 sm:py-24"
+          className="border-b border-border/60 bg-surface-secondary/50 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Everything your stack needs in one place
+              <h2 className="text-3xl font-bold tracking-tight">
+                Core Platform Capabilities
               </h2>
-              <p className="mt-4 text-muted-foreground">
-                Stop stitching together separate static hosts, container
-                runners, and database providers.
+              <p className="mt-3 text-sm text-muted-foreground">
+                Built on Next.js 16, FastAPI, PostgreSQL, Redis Streams, Docker
+                BuildKit, gVisor, and Traefik v3.
               </p>
             </div>
 
-            <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {FEATURES.map((feature) => {
                 const Icon = feature.icon;
                 return (
                   <Card key={feature.title} className="p-6">
                     <Card.Header className="flex flex-col items-start gap-3 p-0 pb-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-surface-secondary text-foreground">
                         <Icon className="h-5 w-5" />
                       </div>
-                      <Card.Title className="text-lg font-semibold">
+                      <Card.Title className="text-base font-semibold">
                         {feature.title}
                       </Card.Title>
                     </Card.Header>
                     <Card.Content className="p-0">
-                      <Card.Description className="text-sm leading-relaxed">
+                      <Card.Description className="text-xs leading-relaxed text-muted-foreground">
                         {feature.description}
                       </Card.Description>
                     </Card.Content>
@@ -371,182 +346,91 @@ export default function LandingPage() {
           </div>
         </section>
 
-        {/* Workflow Section */}
+        {/* How It Works */}
         <section
-          id="workflow"
-          className="border-t border-border/60 py-20 sm:py-24"
+          id="how-it-works"
+          className="border-b border-border/60 py-20"
         >
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                From local repo to production in 3 steps
+              <h2 className="text-3xl font-bold tracking-tight">
+                How a Deployment Flows
               </h2>
-              <p className="mt-4 text-muted-foreground">
-                No Kubernetes YAML, no VPC plumbing, no manual reverse proxies.
+              <p className="mt-3 text-sm text-muted-foreground">
+                Health-gated blue/green cutovers ensure a broken build or
+                crashing boot never takes down your live application.
               </p>
             </div>
 
-            <div className="mt-14 grid gap-8 md:grid-cols-3">
+            <div className="mt-12 grid gap-6 md:grid-cols-3">
               {STEPS.map((item) => (
-                <div
-                  key={item.step}
-                  className="relative rounded-2xl border border-border/80 bg-background p-6"
-                >
-                  <span className="font-mono text-sm font-bold text-primary">
-                    {item.step}
+                <Card key={item.step} className="p-6 space-y-2">
+                  <span className="font-mono text-xs font-bold text-muted-foreground">
+                    STEP {item.step}
                   </span>
-                  <h3 className="mt-3 text-xl font-semibold">{item.title}</h3>
-                  <p className="mt-2 text-sm text-muted-foreground leading-relaxed">
+                  <h3 className="text-base font-semibold">{item.title}</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
                     {item.description}
                   </p>
-                </div>
+                </Card>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Simple Pricing Section */}
+        {/* Security & Defense-in-Depth Section */}
         <section
-          id="pricing"
-          className="border-t border-border/60 bg-muted/30 py-20 sm:py-24"
+          id="security"
+          className="bg-surface-secondary/50 py-20"
         >
-          <div className="mx-auto max-w-5xl px-4 sm:px-6">
-            <div className="mx-auto max-w-2xl text-center">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-                Simple, predictable pricing
-              </h2>
-              <p className="mt-4 text-muted-foreground">
-                Start free for side projects and scale compute &amp; memory as
-                your traffic grows.
-              </p>
-            </div>
+          <div className="mx-auto max-w-4xl px-4 sm:px-6">
+            <Card className="p-8 space-y-6">
+              <div className="space-y-2">
+                <Chip size="sm" variant="soft" color="accent">
+                  Defense-in-Depth Sandbox
+                </Chip>
+                <h2 className="text-2xl font-bold tracking-tight">
+                  Hardened Single-Host Isolation Model
+                </h2>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Unlike basic Docker wrappers that expose the Docker daemon
+                  socket to the reverse proxy and share a single flat bridge
+                  network, Mini-PaaS isolates every layer of execution:
+                </p>
+              </div>
 
-            <div className="mt-14 grid gap-8 md:grid-cols-2">
-              {/* Hobby Tier */}
-              <Card className="flex flex-col justify-between p-8">
-                <div>
-                  <Card.Header className="p-0 pb-6">
-                    <Card.Title className="text-xl font-bold">Hobby</Card.Title>
-                    <Card.Description>
-                      For personal projects, prototypes, and webhooks.
-                    </Card.Description>
-                    <div className="mt-4 flex items-baseline gap-1">
-                      <span className="text-4xl font-extrabold">$0</span>
-                      <span className="text-sm text-muted-foreground">
-                        / month
-                      </span>
-                    </div>
-                  </Card.Header>
+              <ul className="grid gap-3 sm:grid-cols-2 text-xs">
+                {SECURITY_PILLARS.map((pillar) => (
+                  <li key={pillar} className="flex items-start gap-2.5">
+                    <Check className="h-4 w-4 text-success shrink-0 mt-0.5" />
+                    <span className="text-foreground">{pillar}</span>
+                  </li>
+                ))}
+              </ul>
 
-                  <Card.Content className="p-0">
-                    <ul className="space-y-3 text-sm">
-                      {[
-                        "Up to 3 active services",
-                        "512 MB RAM / 0.5 vCPU per container",
-                        "1 shared Postgres or Redis instance",
-                        "Automatic SSL & preview URLs",
-                      ].map((perk) => (
-                        <li key={perk} className="flex items-center gap-2.5">
-                          <Check className="h-4 w-4 text-primary shrink-0" />
-                          <span>{perk}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Card.Content>
-                </div>
-
-                <Card.Footer className="p-0 pt-8">
-                  <Link href="/auth/signup" className="w-full">
-                    <Button variant="secondary" className="w-full">
-                      Get Started Free
-                    </Button>
-                  </Link>
-                </Card.Footer>
-              </Card>
-
-              {/* Pro Tier */}
-              <Card className="flex flex-col justify-between border-primary p-8 shadow-lg">
-                <div>
-                  <Card.Header className="p-0 pb-6">
-                    <div className="flex items-center justify-between">
-                      <Card.Title className="text-xl font-bold">Pro</Card.Title>
-                      <Chip size="sm" color="accent" variant="soft">
-                        Most Popular
-                      </Chip>
-                    </div>
-                    <Card.Description>
-                      For production workloads, teams, and stateful apps.
-                    </Card.Description>
-                    <div className="mt-4 flex items-baseline gap-1">
-                      <span className="text-4xl font-extrabold">$20</span>
-                      <span className="text-sm text-muted-foreground">
-                        / month + usage
-                      </span>
-                    </div>
-                  </Card.Header>
-
-                  <Card.Content className="p-0">
-                    <ul className="space-y-3 text-sm">
-                      {[
-                        "Unlimited services & preview environments",
-                        "Up to 16 GB RAM / 8 vCPU per container",
-                        "Dedicated Postgres & Redis with daily backups",
-                        "Persistent volumes & private networking",
-                        "30-day log retention & metrics",
-                      ].map((perk) => (
-                        <li key={perk} className="flex items-center gap-2.5">
-                          <Check className="h-4 w-4 text-primary shrink-0" />
-                          <span>{perk}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Card.Content>
-                </div>
-
-                <Card.Footer className="p-0 pt-8">
-                  <Link href="/auth/signup" className="w-full">
-                    <Button className="w-full">
-                      Start Pro Trial
-                      <ArrowRight className="ml-1.5 h-4 w-4" />
-                    </Button>
-                  </Link>
-                </Card.Footer>
-              </Card>
-            </div>
-          </div>
-        </section>
-
-        {/* Bottom CTA */}
-        <section className="border-t border-border/60 py-20">
-          <div className="mx-auto max-w-4xl px-4 text-center sm:px-6">
-            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <Server className="h-6 w-6" />
-            </div>
-            <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-              Ready to ship your next service?
-            </h2>
-            <p className="mx-auto mt-4 max-w-xl text-muted-foreground">
-              Create an account in seconds and deploy your first repository or
-              Docker container right away.
-            </p>
-            <div className="mt-8 flex justify-center">
-              <Link href="/auth/signup">
-                <Button size="lg">
-                  Create Free Account
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </Button>
-              </Link>
-            </div>
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <Link href={data?.user ? "/dashboard" : "/auth/signup"}>
+                  <Button>
+                    {data?.user ? "Open Dashboard" : "Try Mini-PaaS"}
+                    <ArrowRight className="ml-1.5 h-4 w-4" />
+                  </Button>
+                </Link>
+              </div>
+            </Card>
           </div>
         </section>
       </main>
-      <footer className="border-t border-border/60 py-10">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-sm text-muted-foreground sm:flex-row sm:px-6">
+
+      <footer className="border-t border-border/60 py-8">
+        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 text-xs text-muted-foreground sm:flex-row sm:px-6">
           <div className="flex items-center gap-2 font-semibold text-foreground">
-            <Webhook className="h-4 w-4 text-primary" />
-            <span>Shipyard</span>
+            <Container className="h-4 w-4" />
+            <span>Mini-PaaS</span>
           </div>
-          <p>© {new Date().getFullYear()} Shipyard Inc. All rights reserved.</p>
+          <p>
+            Self-hosted container PaaS · Next.js 16 · FastAPI · gVisor ·
+            Traefik v3
+          </p>
         </div>
       </footer>
     </div>

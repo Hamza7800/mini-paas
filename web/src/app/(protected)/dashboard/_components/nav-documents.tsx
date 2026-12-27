@@ -1,31 +1,15 @@
 "use client";
 
-import {
-  IconDots,
-  IconFolder,
-  IconShare3,
-  IconTrash,
-  type Icon,
-} from "@tabler/icons-react";
+import { IconDots, type Icon } from "@tabler/icons-react";
+import { useRouter } from "nextjs-toploader/app";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import {
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
-  useSidebar,
 } from "@/components/ui/sidebar";
-import Link from "next/link";
-import { useRouter } from "nextjs-toploader/app";
 
 export function NavDocuments({
   items,
@@ -36,7 +20,6 @@ export function NavDocuments({
     icon: Icon;
   }[];
 }) {
-  const { isMobile } = useSidebar();
   const router = useRouter();
 
   return (
@@ -47,7 +30,7 @@ export function NavDocuments({
           <SidebarMenuItem key={item.name}>
             <SidebarMenuButton
               onClick={() => {
-                router.push(`/dashboard/${item.url}`);
+                router.push(item.url);
               }}
               tooltip={item.name}
             >

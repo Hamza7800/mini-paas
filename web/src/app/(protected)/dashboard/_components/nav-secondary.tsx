@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { type Icon } from "@tabler/icons-react";
+import { useRouter } from "nextjs-toploader/app";
 
 import {
   SidebarGroup,
@@ -10,8 +11,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar";
-import Link from "next/link";
-import { useRouter } from "nextjs-toploader/app";
 
 export function NavSecondary({
   items,
@@ -32,7 +31,7 @@ export function NavSecondary({
             <SidebarMenuItem key={item.title}>
               <SidebarMenuButton
                 onClick={() => {
-                  router.push(`/dashboard/${item.url}`);
+                  router.push(item.url);
                 }}
                 tooltip={item.title}
               >

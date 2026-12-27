@@ -2,36 +2,41 @@
 
 import { Button } from "@heroui/react";
 import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
+
+const emptySubscribe = () => () => {};
 
 export function ThemeSwitcher() {
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
   const { resolvedTheme, setTheme, theme } = useTheme();
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   if (!mounted) return null;
 
   const activeTheme = theme === "system" ? resolvedTheme : theme;
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-1.5">
       <Button
-        variant={activeTheme === "light" ? "outline" : "secondary"}
+        size="sm"
+        variant={activeTheme === "light" && theme !== "system" ? "primary" : "secondary"}
         onPress={() => setTheme("light")}
       >
         Light
       </Button>
       <Button
-        variant={activeTheme === "dark" ? "outline" : "secondary"}
+        size="sm"
+        variant={activeTheme === "dark" && theme !== "system" ? "primary" : "secondary"}
         onPress={() => setTheme("dark")}
       >
         Dark
       </Button>
       <Button
-        variant={theme === "system" ? "outline" : "secondary"}
+        size="sm"
+        variant={theme === "system" ? "primary" : "secondary"}
         onPress={() => setTheme("system")}
       >
         System

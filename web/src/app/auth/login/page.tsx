@@ -4,12 +4,11 @@ import Link from "next/link";
 import {useRouter} from "nextjs-toploader/app";
 import {Controller, useForm} from "react-hook-form";
 import {zodResolver} from "@hookform/resolvers/zod";
-import {Loader2, Webhook} from "lucide-react";
+import { Container, Loader2 } from "lucide-react";
 import {
     Button,
     Card,
     FieldError,
-    Form,
     Input,
     Label,
     TextField,
@@ -55,17 +54,17 @@ export default function LoginForm() {
     };
 
     return (
-        <div className="min-h-screen flex items-center justify-center px-4 bg-muted/30">
+        <div className="min-h-screen flex items-center justify-center px-4 bg-background">
             <Card className="w-full max-w-md p-6">
                 <Card.Header className="flex flex-col items-center space-y-1 text-center pb-6">
                     <div className="flex justify-center mb-2">
-                        <div className="rounded-full bg-primary/10 p-2.5">
-                            <Webhook className="h-6 w-6 text-primary"/>
+                        <div className="rounded-full bg-surface-secondary p-2.5">
+                            <Container className="h-6 w-6 text-foreground"/>
                         </div>
                     </div>
                     <Card.Title className="text-2xl font-bold">Welcome back</Card.Title>
-                    <Card.Description className={"text-foreground"}>
-                        Enter your credentials to access your webhook endpoints
+                    <Card.Description className="text-muted-foreground">
+                        Sign in to manage your projects and container deployments
                     </Card.Description>
                 </Card.Header>
 

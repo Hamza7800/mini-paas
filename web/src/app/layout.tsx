@@ -7,11 +7,16 @@ import { cn } from "@/lib/utils";
 const jetbrainsMono = JetBrains_Mono({subsets:['latin'],variable:'--font-mono'});
 
 export const metadata: Metadata = {
-  title: "Mini PAAS",
-  description: "MINI PAAS",
+  title: "Mini-PaaS — Sandboxed Container Deployment Platform",
+  description:
+    "Self-hosted PaaS built with Next.js 16, FastAPI, Docker BuildKit, gVisor (runsc), and Traefik v3.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
   return (
     <html lang="en" className={cn("antialiased", "font-mono", jetbrainsMono.variable)} suppressHydrationWarning>
       <body cz-shortcut-listen="true" className="">

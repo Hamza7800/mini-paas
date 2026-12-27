@@ -15,8 +15,9 @@ Built as a full-stack + systems/DevOps engineering project featuring **Next.js 1
 
 ## Demo Walkthrough
 
-<!-- Tip: After recording your video, replace the URL below (or drag-and-drop an .mp4 directly into GitHub's README editor to embed a native inline player). -->
-[![Watch Demo Walkthrough](https://img.shields.io/badge/%E2%96%B6%20Watch%20Demo%20Walkthrough-Video-FF0000?style=for-the-badge)](https://your-video-link-here)
+[![Mini-PaaS Demo Walkthrough](https://f963azzy5t.ufs.sh/f/4cfBIFxvJVmAMeV889UxYItsW7hOqpRJ8ijBQDSenaGKwoN1)](https://f963azzy5t.ufs.sh/f/4cfBIFxvJVmAHbRXFqYO2q1JAKenMId0kWUs4y3mRHTYQg5u)
+
+[![Watch Demo Walkthrough](https://img.shields.io/badge/%E2%96%B6%20Watch%20Full%20Demo%20Walkthrough-Video-FF0000?style=for-the-badge)](https://f963azzy5t.ufs.sh/f/4cfBIFxvJVmAHbRXFqYO2q1JAKenMId0kWUs4y3mRHTYQg5u)
 
 **What the walkthrough demonstrates:**
 Stack selection & pre-flight GitHub verification → live BuildKit log streaming over SSE → gVisor container boot & zero-downtime Traefik cutover → AES-256-GCM encrypted environment variables with redeploy drift detection → one-click rollback & full container/network cleanup.
